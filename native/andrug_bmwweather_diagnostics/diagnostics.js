@@ -14,7 +14,8 @@ const APP_ID = 'andrug_bmwweather_diagnostics';
 const APP_REGISTRY = path.join(OAP_ROOT, 'oap_12201', 'data', 'apps', APP_ID + '.json');
 const BRIDGE_DIR = '/var/opt/andrug-bmwweather-bridge/current';
 const BRIDGE_UNIT = 'andrug-bmwweather-bridge.service';
-const OWN_LEASE = path.join(WEATHER_DATA, 'uplink.json');
+const OWN_UID = typeof process.getuid === 'function' ? process.getuid() : 12257;
+const OWN_LEASE = path.join(OAP_ROOT, 'oap_' + OWN_UID, 'data', 'uplink.json');
 const SYSTEM_LEASE = '/run/mgu-uplink/lease.json';
 const API = 'wttr.in';
 const API_PATH = '/Yoshkar-Ola?format=j1&lang=ru';
@@ -245,7 +246,7 @@ async function runOnce() {
   const statuses = Object.keys(checks).map(k => checks[k].status);
   const overall = statuses.indexOf('error') !== -1 ? 'ERROR' : (statuses.indexOf('warning') !== -1 ? 'WARNING' : 'OK');
   const appData = diagnosticsAppDataDir();
-  const report = { application: 'BMW Weather Diagnostics', version: '0.2.5', checkedAt: new Date().toISOString(), uid: typeof process.getuid === 'function' ? process.getuid() : null, gid: typeof process.getgid === 'function' ? process.getgid() : null, overall: overall, checks: checks, output: appData ? { json: path.join(appData, 'bmwweather-diagnostics.json'), text: path.join(appData, 'bmwweather-diagnostics.txt') } : null };
+  const report = { application: 'BMW Weather Diagnostics', version: '0.2.6', checkedAt: new Date().toISOString(), uid: typeof process.getuid === 'function' ? process.getuid() : null, gid: typeof process.getgid === 'function' ? process.getgid() : null, overall: overall, checks: checks, output: appData ? { json: path.join(appData, 'bmwweather-diagnostics.json'), text: path.join(appData, 'bmwweather-diagnostics.txt') } : null };
   const saved = writeReport(report, appData);
   console.log('[BMW-WEATHER-DIAG] ' + JSON.stringify({ overall: overall, saved: saved, checks: statuses }));
 }
