@@ -1,5 +1,14 @@
 'use strict';
 
+// The service is started by systemd as root, but mgu-uplink routes only the
+// component UID. Drop privileges before any DNS/HTTPS checks.
+if (typeof process.getuid === 'function' && process.getuid() === 0) {
+  process.setgid(12214);
+  process.setuid(12257);
+} else if (typeof process.getuid === 'function' && process.getuid() !== 12257) {
+  throw new Error('BMW Weather Diagnostics must run as UID 12257; got ' + process.getuid());
+}
+
 const fs = require('fs');
 const path = require('path');
 const dns = require('dns');
@@ -22,7 +31,7 @@ const SYSTEM_LEASE = '/run/mgu-uplink/lease.json';
 const API = 'wttr.in';
 const API_PATH = '/Yoshkar-Ola?format=j1&lang=ru';
 const USER_AGENT = 'BMWWeatherDiagnostics/0.1.0 https://github.com/andrug05/bmwweather/issues';
-const API_MIN_INTERVAL = 3 * 60 * 60 * 1000;
+const API_MIN_INTERVAL = 3 * 60 * 60 * 1000; // cache successful responses only
 const LOOP_INTERVAL = 5 * 60 * 1000;
 
 let apiMemo = null;
@@ -159,8 +168,13 @@ function checkApi(servers) {
     return Promise.resolve(Object.assign({}, apiMemo, { cached: true, lastChecked: new Date(apiCheckedAt).toISOString() }));
   }
   return httpsGet(API, API_PATH, servers, 20000).then(v => {
-    apiMemo = v;
-    apiCheckedAt = Date.now();
+    if (v.ok && v.weatherDays > 0) {
+      apiMemo = v;
+      apiCheckedAt = Date.now();
+    } else {
+      apiMemo = null;
+      apiCheckedAt = 0;
+    }
     return Object.assign({}, v, { cached: false, lastChecked: new Date(apiCheckedAt).toISOString() });
   });
 }
@@ -250,7 +264,7 @@ async function runOnce() {
   const statuses = Object.keys(checks).map(k => checks[k].status);
   const overall = statuses.indexOf('error') !== -1 ? 'ERROR' : (statuses.indexOf('warning') !== -1 ? 'WARNING' : 'OK');
   const appData = diagnosticsAppDataDir();
-  const report = { application: 'BMW Weather Diagnostics', version: '0.2.6', checkedAt: new Date().toISOString(), uid: typeof process.getuid === 'function' ? process.getuid() : null, gid: typeof process.getgid === 'function' ? process.getgid() : null, overall: overall, checks: checks, output: appData ? { json: path.join(appData, 'bmwweather-diagnostics.json'), text: path.join(appData, 'bmwweather-diagnostics.txt') } : null };
+  const report = { application: 'BMW Weather Diagnostics', version: '0.2.7', checkedAt: new Date().toISOString(), uid: typeof process.getuid === 'function' ? process.getuid() : null, gid: typeof process.getgid === 'function' ? process.getgid() : null, overall: overall, checks: checks, output: appData ? { json: path.join(appData, 'bmwweather-diagnostics.json'), text: path.join(appData, 'bmwweather-diagnostics.txt') } : null };
   const saved = writeReport(report, appData);
   console.log('[BMW-WEATHER-DIAG] ' + JSON.stringify({ overall: overall, saved: saved, checks: statuses }));
 }
