@@ -22,7 +22,7 @@ const CONFIG_PATH = process.env.BMW_WEATHER_CONFIG || path.join(ROOT, 'config.js
 const DATA_DIR = '/var/opt/public/oap/oap_12214/data';
 const DEFAULT_CACHE = path.join(DATA_DIR, 'weatherDataCache.json');
 const DIAGNOSTICS_PATH = path.join(DATA_DIR, 'bmwweather-diagnostics.json');
-const diagnostics = { component: 'BMW Weather Bridge', version: '0.2.3', startedAt: new Date().toISOString(), updatedAt: null, overall: 'starting', stages: {}, lastError: null, lastSuccess: null };
+const diagnostics = { component: 'BMW Weather Bridge', version: '0.2.4', startedAt: new Date().toISOString(), updatedAt: null, overall: 'starting', stages: {}, lastError: null, lastSuccess: null };
 function stage(name, status, details) {
   diagnostics.stages[name] = Object.assign({ status: status, at: new Date().toISOString() }, details || {});
   diagnostics.updatedAt = new Date().toISOString();
@@ -71,7 +71,7 @@ function getJson(url, timeoutMs) {
       port: parsed.port || 443,
       path: (parsed.pathname || '/') + (parsed.search || ''),
       method: 'GET',
-      headers: { Accept: 'application/json', 'User-Agent': 'BMWWeatherBridge/0.2.3 https://github.com/andrug05/bmwweather/issues' }
+      headers: { Accept: 'application/json', 'User-Agent': 'BMWWeatherBridge/0.2.4 https://github.com/andrug05/bmwweather/issues' }
     };
     const req = https.get(options, res => {
       let body = '';
@@ -407,7 +407,7 @@ async function update(c) {
 async function main() {
   // Use the same MGU Store lease-aware DNS resolver as BMW Speed Camera Warning.
   // mgu-uplink writes the per-UID lease to the native Weather OAP data directory.
-  uplink.init('/var/opt/public/oap/oap_12214/data');
+  uplink.init('/var/opt/public/oap/oap_12256/data');
   process.stdout.write(new Date().toISOString() + ' UPLINK ' + uplink.describe() + '\n');
   const c = loadConfig();
   const once = process.argv.indexOf('--once') !== -1;
