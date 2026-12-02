@@ -175,7 +175,7 @@ function checkApi(servers) {
       apiMemo = null;
       apiCheckedAt = 0;
     }
-    return Object.assign({}, v, { cached: false, lastChecked: new Date(apiCheckedAt).toISOString() });
+    return Object.assign({}, v, { cached: false, lastChecked: new Date().toISOString() });
   });
 }
 function cacheCheck() {
