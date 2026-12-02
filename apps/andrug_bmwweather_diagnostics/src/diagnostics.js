@@ -6,7 +6,8 @@ const logging = require('oap-sdk/src/logging/logging');
 
 const logger = logging.getSDKLogger();
 const STATE = 'ST_OnlineApps_BmwWeatherDiagnostics';
-const DATA = '/var/opt/public/oap/oap_12224/data';
+const APP_UID = typeof process.getuid === 'function' ? process.getuid() : 12224;
+const DATA = '/var/opt/public/oap/oap_' + APP_UID + '/data';
 const REPORT = DATA + '/bmwweather-diagnostics.json';
 const TRIGGER = DATA + '/bmwweather-diagnostics.request';
 const ENTRY_UUID = 'e6a23f5b-1b0e-4f32-9c67-34f2d5a3c801';
@@ -51,6 +52,7 @@ class BmwWeatherDiagnostics extends OnlineApp {
   }
 
   _initialize() {
+    logger.info('Diagnostics app UID ' + APP_UID + ', data directory ' + DATA);
     if (!this.rhmiApplication) {
       logger.info('Diagnostics started without foreground RHMI');
       return this.initialized();

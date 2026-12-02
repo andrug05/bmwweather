@@ -6,13 +6,12 @@ const dns = require('dns');
 const https = require('https');
 const net = require('net');
 
+const OAP_ROOT = '/var/opt/public/oap';
 const WEATHER_DATA = '/var/opt/public/oap/oap_12214/data';
-const APP_DATA = '/var/opt/public/oap/oap_12224/data';
 const CACHE = path.join(WEATHER_DATA, 'weatherDataCache.json');
 const BRIDGE_REPORT = path.join(WEATHER_DATA, 'bmwweather-diagnostics.json');
-const REPORT = path.join(APP_DATA, 'bmwweather-diagnostics.json');
-const SUMMARY = path.join(APP_DATA, 'bmwweather-diagnostics.txt');
-const TRIGGER = path.join(APP_DATA, 'bmwweather-diagnostics.request');
+const APP_ID = 'andrug_bmwweather_diagnostics';
+const APP_REGISTRY = path.join(OAP_ROOT, 'oap_12201', 'data', 'apps', APP_ID + '.json');
 const BRIDGE_DIR = '/var/opt/andrug-bmwweather-bridge/current';
 const BRIDGE_UNIT = 'andrug-bmwweather-bridge.service';
 const OWN_LEASE = path.join(WEATHER_DATA, 'uplink.json');
@@ -25,9 +24,37 @@ const LOOP_INTERVAL = 5 * 60 * 1000;
 
 let apiMemo = null;
 let apiCheckedAt = 0;
+let appDataCache = null;
+let appDataCheckedAt = 0;
 
 function readJson(file) {
   try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) { return null; }
+}
+function diagnosticsAppDataDir() {
+  const now = Date.now();
+  if (now - appDataCheckedAt < 30000) return appDataCache;
+  appDataCheckedAt = now;
+  appDataCache = null;
+  const registry = readJson(APP_REGISTRY);
+  const registeredUid = registry && Number(registry.userId);
+  if (Number.isInteger(registeredUid) && registeredUid > 0) {
+    const data = path.join(OAP_ROOT, 'oap_' + registeredUid, 'data');
+    if (fs.existsSync(data)) {
+      appDataCache = data;
+      return appDataCache;
+    }
+  }
+  try {
+    fs.readdirSync(OAP_ROOT).forEach(name => {
+      if (appDataCache || !/^oap_\d+$/.test(name)) return;
+      const root = path.join(OAP_ROOT, name);
+      const pkg = readJson(path.join(root, 'source', 'package.json'));
+      if (pkg && pkg.name === APP_ID && fs.existsSync(path.join(root, 'data'))) {
+        appDataCache = path.join(root, 'data');
+      }
+    });
+  } catch (e) {}
+  return appDataCache;
 }
 function statInfo(file) {
   try {
@@ -175,21 +202,23 @@ function bridgeCheck() {
   if (!p.length) return result('error', 'BMW Weather Bridge process was not found', { componentInstalled: !!component, componentVersion: component && component.version || null, processes: [] });
   return result('ok', 'BMW Weather Bridge process found', { componentInstalled: !!component, componentVersion: component && component.version || null, processes: p });
 }
-function writeReport(report) {
+function writeReport(report, appData) {
   try {
-    if (!fs.existsSync(APP_DATA)) throw new Error('Diagnostics OAP data directory is missing or not accessible');
-    const tmp = REPORT + '.tmp';
+    if (!appData) throw new Error('Cannot locate installed BMW Weather Diagnostics app data directory');
+    const reportPath = path.join(appData, 'bmwweather-diagnostics.json');
+    const summaryPath = path.join(appData, 'bmwweather-diagnostics.txt');
+    const tmp = reportPath + '.tmp';
     fs.writeFileSync(tmp, JSON.stringify(report, null, 2) + '\n', { mode: 0o644 });
-    fs.renameSync(tmp, REPORT);
-    try { fs.chmodSync(REPORT, 0o644); } catch (e) {}
-    const verify = JSON.parse(fs.readFileSync(REPORT, 'utf8'));
+    fs.renameSync(tmp, reportPath);
+    try { fs.chmodSync(reportPath, 0o644); } catch (e) {}
+    const verify = JSON.parse(fs.readFileSync(reportPath, 'utf8'));
     const summary = [];
     summary.push('BMW Weather Diagnostics ' + report.version + ' — ' + report.checkedAt);
     summary.push('Overall: ' + report.overall);
     Object.keys(report.checks).forEach(k => summary.push(k + ': ' + report.checks[k].status + ' — ' + report.checks[k].details));
-    fs.writeFileSync(SUMMARY, summary.join('\n') + '\n', { mode: 0o644 });
-    try { fs.chmodSync(SUMMARY, 0o644); } catch (e) {}
-    return { ok: !!verify.checkedAt, bytes: fs.statSync(REPORT).size };
+    fs.writeFileSync(summaryPath, summary.join('\n') + '\n', { mode: 0o644 });
+    try { fs.chmodSync(summaryPath, 0o644); } catch (e) {}
+    return { ok: !!verify.checkedAt, bytes: fs.statSync(reportPath).size, directory: appData };
   } catch (e) {
     return { ok: false, error: e.code || e.message };
   }
@@ -215,8 +244,9 @@ async function runOnce() {
   })();
   const statuses = Object.keys(checks).map(k => checks[k].status);
   const overall = statuses.indexOf('error') !== -1 ? 'ERROR' : (statuses.indexOf('warning') !== -1 ? 'WARNING' : 'OK');
-  const report = { application: 'BMW Weather Diagnostics', version: '0.2.4', checkedAt: new Date().toISOString(), uid: typeof process.getuid === 'function' ? process.getuid() : null, gid: typeof process.getgid === 'function' ? process.getgid() : null, overall: overall, checks: checks, output: { json: REPORT, text: SUMMARY } };
-  const saved = writeReport(report);
+  const appData = diagnosticsAppDataDir();
+  const report = { application: 'BMW Weather Diagnostics', version: '0.2.5', checkedAt: new Date().toISOString(), uid: typeof process.getuid === 'function' ? process.getuid() : null, gid: typeof process.getgid === 'function' ? process.getgid() : null, overall: overall, checks: checks, output: appData ? { json: path.join(appData, 'bmwweather-diagnostics.json'), text: path.join(appData, 'bmwweather-diagnostics.txt') } : null };
+  const saved = writeReport(report, appData);
   console.log('[BMW-WEATHER-DIAG] ' + JSON.stringify({ overall: overall, saved: saved, checks: statuses }));
 }
 let runBusy = false;
@@ -232,9 +262,12 @@ async function loop() {
 }
 function watchRequests() {
   try {
-    if (fs.existsSync(TRIGGER)) {
-      const request = readJson(TRIGGER);
-      fs.unlinkSync(TRIGGER);
+    const appData = diagnosticsAppDataDir();
+    if (!appData) return;
+    const trigger = path.join(appData, 'bmwweather-diagnostics.request');
+    if (fs.existsSync(trigger)) {
+      const request = readJson(trigger);
+      fs.unlinkSync(trigger);
       console.log('[BMW-WEATHER-DIAG] manual request received: ' + (request && request.source || 'unknown'));
       run().catch(e => console.error('[BMW-WEATHER-DIAG] request failed:', e.stack || e.message));
     }

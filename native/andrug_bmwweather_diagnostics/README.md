@@ -6,19 +6,21 @@ Standalone MGU Store tool for BMW MGU ID7. It is independent of the Weather Brid
 
 - Whether the BMW Weather Bridge process and component directory are present, and the component version.
 - Whether this diagnostic tool has its own MGU Store uplink lease, or only the system-wide lease.
-- DNS resolution for `api.met.no` using the DNS servers advertised by the lease.
-- HTTPS access to MET Norway Locationforecast 2.0, HTTP status, JSON validity and forecast time-step count.
+- DNS resolution for `wttr.in` using the DNS servers advertised by the lease.
+- HTTPS access to wttr.in, HTTP status, JSON validity and forecast day count.
 - Whether the native BMW Weather cache exists, is readable JSON and has the expected forecast envelope.
 - Whether the Bridge's own diagnostic report is available.
 
 The diagnostic tool does not modify the Weather cache and does not restart or change the Bridge. It writes its own report files:
 
-- `/var/opt/public/oap/oap_12214/data/bmwweather-diagnostics.json`
-- `/var/opt/public/oap/oap_12214/data/bmwweather-diagnostics.txt`
+- `/var/opt/public/oap/oap_<UID>/data/bmwweather-diagnostics.json`
+- `/var/opt/public/oap/oap_<UID>/data/bmwweather-diagnostics.txt`
+
+`<UID>` is discovered from the installed Diagnostics app's OAP registry entry.
 
 Both files are created with mode 0644. The text report is intended to be easy to copy and send for support.
 
-The checks refresh every five minutes. To respect MET Norway's request interval, an identical forecast request is made no more often than once every three hours per service lifetime. A service restart performs a fresh request.
+The checks refresh every five minutes. The wttr.in forecast request is made no more often than once every three hours per service lifetime. A service restart performs a fresh request.
 
 ## Install
 

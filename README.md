@@ -21,11 +21,9 @@ The graphical app is published as an OAP source package through `mgu-repo.json` 
 
 ## Diagnostics reports
 
-The background tool writes:
-- `/var/opt/public/oap/oap_12214/data/bmwweather-diagnostics.txt`
-- `/var/opt/public/oap/oap_12214/data/bmwweather-diagnostics.json`
+The background tool writes its text and JSON reports to the installed Diagnostics app's OAP data directory. The exact `oap_<UID>/data` path depends on the UID assigned by MGU Store. The Bridge's separate status report remains at `/var/opt/public/oap/oap_12214/data/bmwweather-diagnostics.json`.
 
-Local checks run every five minutes. MET Norway forecast requests are limited to at most one per three hours per diagnostic service lifetime. The graphical app reads the JSON report and writes a request marker when **Проверить** is pressed; the background tool consumes that marker and performs the check.
+Local checks run every five minutes. The wttr.in forecast check runs at most once every three hours per diagnostic service lifetime. The graphical app reads the JSON report and writes a request marker when **Проверить** is pressed; the background tool consumes that marker and performs the check.
 
 ## Data source and request policy
 

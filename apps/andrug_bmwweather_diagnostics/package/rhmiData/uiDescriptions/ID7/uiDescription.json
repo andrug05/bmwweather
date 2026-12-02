@@ -39,7 +39,7 @@
           "type": "label",
           "name": "diagMet",
           "properties": {"Visible": {"value": 1, "type": "UInt"}, "Focusable": {"value": 0, "type": "UInt"}},
-          "rows": [{"Text": {"value": "MET Norway: —", "type": "Text"}}]
+          "rows": [{"Text": {"value": "wttr.in: —", "type": "Text"}}]
         },
         "25": {
           "type": "label",

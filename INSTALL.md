@@ -15,11 +15,7 @@ Install **BMW Weather Bridge** to fetch wttr.in forecasts and write the candidat
 
 Install the separate **BMW Weather Diagnostics** tool. It has its own UID (12257), its own internet permission and its own service. It does not modify the Weather Bridge, restart it, or write to the native Weather cache.
 
-It writes:
-```text
-/var/opt/public/oap/oap_12214/data/bmwweather-diagnostics.txt
-/var/opt/public/oap/oap_12214/data/bmwweather-diagnostics.json
-```
+It writes text and JSON reports to the installed Diagnostics app's OAP data directory (`/var/opt/public/oap/oap_<UID>/data`), using the UID assigned by MGU Store. The Bridge's own status JSON is separate and remains in `oap_12214/data`.
 
 The text report gives a compact status per check; the JSON contains details. Local checks run every five minutes. Weather requests use the configured Bridge refresh interval (180 minutes by default).
 
