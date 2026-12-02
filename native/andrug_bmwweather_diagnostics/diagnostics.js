@@ -14,7 +14,9 @@ const APP_ID = 'andrug_bmwweather_diagnostics';
 const APP_REGISTRY = path.join(OAP_ROOT, 'oap_12201', 'data', 'apps', APP_ID + '.json');
 const BRIDGE_DIR = '/var/opt/andrug-bmwweather-bridge/current';
 const BRIDGE_UNIT = 'andrug-bmwweather-bridge.service';
-const OWN_UID = typeof process.getuid === 'function' ? process.getuid() : 12257;
+// This systemd tool starts as root; its MGU Store grant is UID 12257.
+// Do not use process.getuid() here: it returns 0 and points diagnostics at oap_0.
+const OWN_UID = 12257;
 const OWN_LEASE = path.join(OAP_ROOT, 'oap_' + OWN_UID, 'data', 'uplink.json');
 const SYSTEM_LEASE = '/run/mgu-uplink/lease.json';
 const API = 'wttr.in';
@@ -91,7 +93,9 @@ function dnsServers() {
   const sys = readJson(SYSTEM_LEASE);
   const lease = own || sys;
   const servers = lease && Array.isArray(lease.dns) ? lease.dns.filter(x => net.isIP(x)) : [];
-  return { ownLease: !!(own && own.ip), systemLease: !!(sys && sys.ip), leaseSource: own && own.ip ? 'app' : (sys && sys.ip ? 'system' : 'none'), servers: servers };
+  // Match the Bridge resolver fallback when the lease is not yet materialized.
+  ['1.1.1.1', '8.8.8.8'].forEach(ip => { if (servers.indexOf(ip) < 0) servers.push(ip); });
+  return { ownLease: !!(own && own.ip), systemLease: !!(sys && sys.ip), leaseSource: own && own.ip ? 'app' : (sys && sys.ip ? 'system' : 'public-fallback'), servers: servers };
 }
 function resolveHost(host, servers) {
   return new Promise(resolve => {
