@@ -1,12 +1,27 @@
 'use strict';
 
-// The service is started by systemd as root, but mgu-uplink routes only the
-// component UID. Drop privileges before any DNS/HTTPS checks.
-if (typeof process.getuid === 'function' && process.getuid() === 0) {
-  process.setgid(12214);
-  process.setuid(12257);
-} else if (typeof process.getuid === 'function' && process.getuid() !== 12257) {
-  throw new Error('BMW Weather Diagnostics must run as UID 12257; got ' + process.getuid());
+// Keep the service as root for report discovery and file access. Only the
+// network operations temporarily use the UID/GID granted by mgu-uplink.
+async function withUplinkIdentity(fn) {
+  if (typeof process.geteuid !== 'function' || typeof process.seteuid !== 'function') {
+    throw new Error('Node runtime does not support effective-UID switching');
+  }
+  const originalUid = process.geteuid();
+  const originalGid = typeof process.getegid === 'function' ? process.getegid() : 0;
+  if (originalUid === 0) {
+    process.setegid(12214);
+    process.seteuid(12257);
+  } else if (originalUid !== 12257) {
+    throw new Error('Diagnostics network check requires UID 12257; got ' + originalUid);
+  }
+  try {
+    return await fn();
+  } finally {
+    if (originalUid === 0) {
+      process.seteuid(0);
+      process.setegid(originalGid);
+    }
+  }
 }
 
 const fs = require('fs');
@@ -249,7 +264,7 @@ async function runOnce() {
   checks.uplink = result(lease.ownLease ? 'ok' : (lease.systemLease ? 'warning' : 'error'),
     lease.ownLease ? 'App-specific uplink lease is present' : (lease.systemLease ? 'System uplink is online, but no app-specific lease was found' : 'No active MGU uplink lease found'),
     { leaseSource: lease.leaseSource, dnsServers: lease.servers });
-  const dnsResult = await resolveHost(API, lease.servers);
+  const network = await withUplinkIdentity(async function () {\n    const dnsResult = await resolveHost(API, lease.servers);\n    const api = network.api;\n    return { dnsResult: dnsResult, api: api };\n  });\n  const dnsResult = network.dnsResult;
   checks.dns = result(dnsResult.ok ? 'ok' : 'error', dnsResult.ok ? 'wttr.in hostname resolved' : 'wttr.in DNS lookup failed', dnsResult);
   const api = await checkApi(lease.servers);
   checks.metNorway = result(api.ok && api.weatherDays > 0 ? 'ok' : 'error',
@@ -264,7 +279,7 @@ async function runOnce() {
   const statuses = Object.keys(checks).map(k => checks[k].status);
   const overall = statuses.indexOf('error') !== -1 ? 'ERROR' : (statuses.indexOf('warning') !== -1 ? 'WARNING' : 'OK');
   const appData = diagnosticsAppDataDir();
-  const report = { application: 'BMW Weather Diagnostics', version: '0.2.7', checkedAt: new Date().toISOString(), uid: typeof process.getuid === 'function' ? process.getuid() : null, gid: typeof process.getgid === 'function' ? process.getgid() : null, overall: overall, checks: checks, output: appData ? { json: path.join(appData, 'bmwweather-diagnostics.json'), text: path.join(appData, 'bmwweather-diagnostics.txt') } : null };
+  const report = { application: 'BMW Weather Diagnostics', version: '0.2.8', checkedAt: new Date().toISOString(), uid: typeof process.getuid === 'function' ? process.getuid() : null, gid: typeof process.getgid === 'function' ? process.getgid() : null, overall: overall, checks: checks, output: appData ? { json: path.join(appData, 'bmwweather-diagnostics.json'), text: path.join(appData, 'bmwweather-diagnostics.txt') } : null };
   const saved = writeReport(report, appData);
   console.log('[BMW-WEATHER-DIAG] ' + JSON.stringify({ overall: overall, saved: saved, checks: statuses }));
 }
