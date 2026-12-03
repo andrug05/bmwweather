@@ -1,14 +1,13 @@
 {
   "id": "andrug-bmwweather-bridge",
   "kind": "tool",
-  "version": "0.2.6",
+  "version": "0.2.7",
   "title": "BMW Weather Bridge",
   "description": "Feeds the native BMW ID7 Weather cache from wttr.in using BMWCamInfo MGU uplink DNS",
   "mguHmi": [
     "ID7"
   ],
   "uninstallable": true,
-  "mguInternet": true,
   "uids": [
     12256
   ],
@@ -43,5 +42,6 @@
   ],
   "restart": [
     "andrug-bmwweather-bridge.service"
-  ]
+  ],
+  "internet": true
 }
