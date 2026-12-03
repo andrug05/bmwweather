@@ -264,9 +264,14 @@ async function runOnce() {
   checks.uplink = result(lease.ownLease ? 'ok' : (lease.systemLease ? 'warning' : 'error'),
     lease.ownLease ? 'App-specific uplink lease is present' : (lease.systemLease ? 'System uplink is online, but no app-specific lease was found' : 'No active MGU uplink lease found'),
     { leaseSource: lease.leaseSource, dnsServers: lease.servers });
-  const network = await withUplinkIdentity(async function () {\n    const dnsResult = await resolveHost(API, lease.servers);\n    const api = network.api;\n    return { dnsResult: dnsResult, api: api };\n  });\n  const dnsResult = network.dnsResult;
+  const network = await withUplinkIdentity(async function () {
+    const dnsResult = await resolveHost(API, lease.servers);
+    const api = await checkApi(lease.servers);
+    return { dnsResult: dnsResult, api: api };
+  });
+  const dnsResult = network.dnsResult;
   checks.dns = result(dnsResult.ok ? 'ok' : 'error', dnsResult.ok ? 'wttr.in hostname resolved' : 'wttr.in DNS lookup failed', dnsResult);
-  const api = await checkApi(lease.servers);
+  const api = network.api;
   checks.metNorway = result(api.ok && api.weatherDays > 0 ? 'ok' : 'error',
     api.ok && api.weatherDays > 0 ? 'wttr.in returned a forecast' : 'wttr.in request or forecast validation failed', api);
   checks.cache = cacheCheck();
