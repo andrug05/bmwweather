@@ -345,9 +345,6 @@ function bridgeCheck() {
 }
 function writeReport(report, appData) {
   try {
-    if (!appData) throw new Error('Cannot locate installed BMW Weather Diagnostics app data directory');
-    const reportPath = path.join(appData, 'bmwweather-diagnostics.json');
-    const summaryPath = path.join(appData, 'bmwweather-diagnostics.txt');
     const sharedReportPath = path.join(WEATHER_DATA, 'bmwweather-diagnostics.json');
     const payload = JSON.stringify(report, null, 2) + '\n';
     function atomicWrite(file, data) {
@@ -356,18 +353,36 @@ function writeReport(report, appData) {
       fs.renameSync(tmp, file);
       try { fs.chmodSync(file, 0o644); } catch (e) {}
     }
-    atomicWrite(reportPath, payload);
-    // Bridge and Diagnostics run under different OAP UIDs. Publish a second
-    // read-only copy in the shared Weather data directory that Bridge monitors.
+
+    // Always publish the shared report first. The RHMI app reads this file
+    // when its own OAP data directory cannot be discovered by the service.
+    // Failure to resolve appData must never suppress the shared report.
     atomicWrite(sharedReportPath, payload);
-    const verify = JSON.parse(fs.readFileSync(reportPath, 'utf8'));
-    const summary = [];
-    summary.push('BMW Weather Diagnostics ' + report.version + ' — ' + report.checkedAt);
-    summary.push('Overall: ' + report.overall);
-    Object.keys(report.checks).forEach(k => summary.push(k + ': ' + report.checks[k].status + ' — ' + report.checks[k].details));
-    fs.writeFileSync(summaryPath, summary.join('\n') + '\n', { mode: 0o644 });
-    try { fs.chmodSync(summaryPath, 0o644); } catch (e) {}
-    return { ok: !!verify.checkedAt, bytes: fs.statSync(reportPath).size, sharedReport: sharedReportPath, directory: appData };
+    const sharedVerify = JSON.parse(fs.readFileSync(sharedReportPath, 'utf8'));
+    if (!sharedVerify || !sharedVerify.checkedAt) throw new Error('Shared diagnostics report read-back failed');
+
+    let appReportWritten = false;
+    let appReportPath = null;
+    if (appData && fs.existsSync(appData)) {
+      appReportPath = path.join(appData, 'bmwweather-diagnostics.json');
+      const summaryPath = path.join(appData, 'bmwweather-diagnostics.txt');
+      atomicWrite(appReportPath, payload);
+      const summary = [];
+      summary.push('BMW Weather Diagnostics ' + report.version + ' — ' + report.checkedAt);
+      summary.push('Overall: ' + report.overall);
+      Object.keys(report.checks).forEach(k => summary.push(k + ': ' + report.checks[k].status + ' — ' + k));
+      fs.writeFileSync(summaryPath, summary.join('\n') + '\n', { mode: 0o644 });
+      try { fs.chmodSync(summaryPath, 0o644); } catch (e) {}
+      appReportWritten = true;
+    }
+    return {
+      ok: true,
+      bytes: fs.statSync(sharedReportPath).size,
+      sharedReport: sharedReportPath,
+      appReport: appReportPath,
+      appReportWritten: appReportWritten,
+      directory: appData || null
+    };
   } catch (e) {
     return { ok: false, error: e.code || e.message };
   }
@@ -460,7 +475,7 @@ async function runOnce() {
   const statuses = Object.keys(checks).map(k => checks[k].status);
   const overall = statuses.indexOf('error') !== -1 ? 'ERROR' : (statuses.indexOf('warning') !== -1 ? 'WARNING' : 'OK');
   const appData = diagnosticsAppDataDir();
-  const report = { application: 'BMW Weather Diagnostics', version: '0.3.0', checkedAt: new Date().toISOString(), uid: typeof process.getuid === 'function' ? process.getuid() : null, gid: typeof process.getgid === 'function' ? process.getgid() : null, overall: overall, checks: checks, output: appData ? { json: path.join(appData, 'bmwweather-diagnostics.json'), text: path.join(appData, 'bmwweather-diagnostics.txt') } : null };
+  const report = { application: 'BMW Weather Diagnostics', version: '0.3.1', checkedAt: new Date().toISOString(), uid: typeof process.getuid === 'function' ? process.getuid() : null, gid: typeof process.getgid === 'function' ? process.getgid() : null, overall: overall, checks: checks, output: appData ? { json: path.join(appData, 'bmwweather-diagnostics.json'), text: path.join(appData, 'bmwweather-diagnostics.txt') } : null };
   const saved = writeReport(report, appData);
   console.log('[BMW-WEATHER-DIAG] ' + JSON.stringify({ overall: overall, saved: saved, checks: statuses }));
 }
