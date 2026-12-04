@@ -370,7 +370,7 @@ function writeReport(report, appData) {
       const summary = [];
       summary.push('BMW Weather Diagnostics ' + report.version + ' — ' + report.checkedAt);
       summary.push('Overall: ' + report.overall);
-      Object.keys(report.checks).forEach(k => summary.push(k + ': ' + report.checks[k].status + ' — ' + k));
+      Object.keys(report.checks).forEach(k => { const detail = report.checks[k].details; summary.push(k + ': ' + report.checks[k].status + ' — ' + (typeof detail === 'string' ? detail : JSON.stringify(detail))); });
       fs.writeFileSync(summaryPath, summary.join('\n') + '\n', { mode: 0o644 });
       try { fs.chmodSync(summaryPath, 0o644); } catch (e) {}
       appReportWritten = true;
