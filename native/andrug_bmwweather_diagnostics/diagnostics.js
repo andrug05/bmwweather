@@ -148,11 +148,11 @@ function uplinkRuntimeInfo() {
   const component = readJson(componentPath);
   const dropins = [];
   try {
-    fs.readdirSync(dropinDir).filter(name => !/^\\./.test(name)).forEach(name => {
+    fs.readdirSync(dropinDir).filter(name => !/^\./.test(name)).forEach(name => {
       const file = path.join(dropinDir, name);
       let content = '';
       try { content = fs.readFileSync(file, 'utf8').trim(); } catch (e) {}
-      dropins.push({ name: name, uids: content.split(/[\\s,]+/).filter(Boolean).slice(0, 20) });
+      dropins.push({ name: name, uids: content.split(/[\s,]+/).filter(Boolean).slice(0, 20) });
     });
   } catch (e) {}
   const bridgeAllowed = dropins.some(x => x.uids.indexOf('12256') !== -1);
