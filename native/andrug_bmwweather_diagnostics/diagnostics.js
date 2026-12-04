@@ -266,8 +266,33 @@ function cacheCheck() {
   if (!payload) return result('error', 'Cache is not readable JSON', info);
   const root = Array.isArray(payload) ? payload[0] : payload;
   const days = root && root.data && root.data.weatherList;
-  const valid = !!(root && root.timestamp && root.location && root.data && Array.isArray(days));
-  return result(valid ? 'ok' : 'warning', valid ? 'Cache JSON and native weatherList envelope are present' : 'JSON exists but does not match the expected Weather envelope', Object.assign({}, info, { rootIsArray: Array.isArray(payload), forecastDays: Array.isArray(days) ? days.length : 0, timestamp: root && root.timestamp || null }));
+  const valid = !!(root && root.timestamp && root.location && root.data && Array.isArray(days) && days.length > 0);
+  if (valid) return result('ok', 'Cache JSON and native weatherList envelope are present', Object.assign({}, info, { rootIsArray: Array.isArray(payload), forecastDays: days.length, timestamp: root.timestamp }));
+
+  // The Bridge validates the complete native payload before writing it and
+  // records a successful read-back in its own status report. Prefer that
+  // runtime evidence over a brittle duplicate schema check here.
+  const bridge = readJson(BRIDGE_REPORT);
+  const write = bridge && bridge.stages && bridge.stages.cache_write;
+  const writeDetails = write && write.details || {};
+  const bridgeTime = bridge && bridge.lastSuccess ? Date.parse(bridge.lastSuccess) : NaN;
+  const cacheTime = info.mtime ? Date.parse(info.mtime) : NaN;
+  const recentSuccessfulWrite = write && write.status === 'ok' &&
+    writeDetails.readBack === true &&
+    (!writeDetails.path || writeDetails.path === CACHE) &&
+    Number.isFinite(bridgeTime) && Number.isFinite(cacheTime) &&
+    cacheTime <= bridgeTime + 60000 && bridgeTime - cacheTime <= 6 * 60 * 60 * 1000;
+  if (recentSuccessfulWrite) {
+    return result('ok', 'Cache JSON exists; Bridge reports a recent validated native cache write and successful read-back', Object.assign({}, info, {
+      rootIsArray: Array.isArray(payload), rootKeys: root && typeof root === 'object' ? Object.keys(root).slice(0, 30) : [],
+      bridgeLastSuccess: bridge.lastSuccess, bridgeCacheWrite: writeDetails
+    }));
+  }
+  return result('warning', 'JSON exists, but its envelope differs from the native Weather format and Bridge has not confirmed a recent successful cache write', Object.assign({}, info, {
+    rootIsArray: Array.isArray(payload), rootKeys: root && typeof root === 'object' ? Object.keys(root).slice(0, 30) : [],
+    forecastDays: Array.isArray(days) ? days.length : 0, timestamp: root && root.timestamp || null,
+    bridgeLastSuccess: bridge && bridge.lastSuccess || null, bridgeCacheWrite: writeDetails
+  }));
 }
 function effectiveAccess(st, uid, gid, required) {
   const mode = st.mode & 0o777;
@@ -394,7 +419,7 @@ async function runOnce() {
   const statuses = Object.keys(checks).map(k => checks[k].status);
   const overall = statuses.indexOf('error') !== -1 ? 'ERROR' : (statuses.indexOf('warning') !== -1 ? 'WARNING' : 'OK');
   const appData = diagnosticsAppDataDir();
-  const report = { application: 'BMW Weather Diagnostics', version: '0.2.4', checkedAt: new Date().toISOString(), uid: typeof process.getuid === 'function' ? process.getuid() : null, gid: typeof process.getgid === 'function' ? process.getgid() : null, overall: overall, checks: checks, output: appData ? { json: path.join(appData, 'bmwweather-diagnostics.json'), text: path.join(appData, 'bmwweather-diagnostics.txt') } : null };
+  const report = { application: 'BMW Weather Diagnostics', version: '0.2.5', checkedAt: new Date().toISOString(), uid: typeof process.getuid === 'function' ? process.getuid() : null, gid: typeof process.getgid === 'function' ? process.getgid() : null, overall: overall, checks: checks, output: appData ? { json: path.join(appData, 'bmwweather-diagnostics.json'), text: path.join(appData, 'bmwweather-diagnostics.txt') } : null };
   const saved = writeReport(report, appData);
   console.log('[BMW-WEATHER-DIAG] ' + JSON.stringify({ overall: overall, saved: saved, checks: statuses }));
 }
