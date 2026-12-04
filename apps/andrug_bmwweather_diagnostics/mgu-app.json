@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "andrug_bmwweather_diagnostics",
-  "version": "0.2.8",
+  "version": "0.2.9",
   "tree": "package",
   "mguHmi": [
     "ID7"
