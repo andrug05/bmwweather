@@ -429,13 +429,37 @@ async function runOnce() {
   checks.cacheWritePermission = bridgeCacheWriteCheck();
   checks.bridgeDiagnostics = (function () {
     const f = BRIDGE_REPORT;
-    const d = readJson(f);
-    return d ? result('ok', 'Bridge diagnostic report is present', { file: f, checkedAt: d.checkedAt || d.timestamp || null, overall: d.overall || null }) : result('warning', 'Bridge diagnostic report is not present or is not valid JSON', { file: f, fileInfo: statInfo(f) });
+    const bridge = readJson(f);
+    if (!bridge) return result('warning', 'Bridge diagnostic report is not present or is not valid JSON', { file: f, fileInfo: statInfo(f) });
+    const stages = bridge.stages || {};
+    const pick = name => {
+      const s = stages[name] || {};
+      return {
+        status: s.status || '—',
+        at: s.at || null,
+        message: s.message || null,
+        readBack: s.readBack === true ? true : (s.readBack === false ? false : null),
+        path: s.path || null,
+        days: s.days || s.forecastDays || null
+      };
+    };
+    return result(bridge.overall === 'ok' ? 'ok' : 'warning', 'Bridge runtime report loaded', {
+      file: f, fileInfo: statInfo(f), version: bridge.version || null,
+      startedAt: bridge.startedAt || null, updatedAt: bridge.updatedAt || null,
+      lastSuccess: bridge.lastSuccess || null, lastError: bridge.lastError || null,
+      overall: bridge.overall || null,
+      stages: {
+        config: pick('config'), cacheDirectory: pick('cache_directory'),
+        uplink: pick('mgu_uplink'), dns: pick('dns'), https: pick('wttr_https'),
+        forecast: pick('forecast_parse'), payload: pick('native_payload'),
+        cacheWrite: pick('cache_write')
+      }
+    });
   })();
   const statuses = Object.keys(checks).map(k => checks[k].status);
   const overall = statuses.indexOf('error') !== -1 ? 'ERROR' : (statuses.indexOf('warning') !== -1 ? 'WARNING' : 'OK');
   const appData = diagnosticsAppDataDir();
-  const report = { application: 'BMW Weather Diagnostics', version: '0.2.7', checkedAt: new Date().toISOString(), uid: typeof process.getuid === 'function' ? process.getuid() : null, gid: typeof process.getgid === 'function' ? process.getgid() : null, overall: overall, checks: checks, output: appData ? { json: path.join(appData, 'bmwweather-diagnostics.json'), text: path.join(appData, 'bmwweather-diagnostics.txt') } : null };
+  const report = { application: 'BMW Weather Diagnostics', version: '0.2.8', checkedAt: new Date().toISOString(), uid: typeof process.getuid === 'function' ? process.getuid() : null, gid: typeof process.getgid === 'function' ? process.getgid() : null, overall: overall, checks: checks, output: appData ? { json: path.join(appData, 'bmwweather-diagnostics.json'), text: path.join(appData, 'bmwweather-diagnostics.txt') } : null };
   const saved = writeReport(report, appData);
   console.log('[BMW-WEATHER-DIAG] ' + JSON.stringify({ overall: overall, saved: saved, checks: statuses }));
 }
