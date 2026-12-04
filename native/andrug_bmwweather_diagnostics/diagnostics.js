@@ -387,7 +387,7 @@ function writeReport(report, appData) {
     return { ok: false, error: e.code || e.message };
   }
 }
-async function runOnce() {
+async function runOnce(appDataOverride) {
   const lease = dnsServers();
   const runtime = uplinkRuntimeInfo();
   const checks = {};
@@ -474,16 +474,16 @@ async function runOnce() {
   })();
   const statuses = Object.keys(checks).map(k => checks[k].status);
   const overall = statuses.indexOf('error') !== -1 ? 'ERROR' : (statuses.indexOf('warning') !== -1 ? 'WARNING' : 'OK');
-  const appData = diagnosticsAppDataDir();
+  const appData = appDataOverride || diagnosticsAppDataDir();
   const report = { application: 'BMW Weather Diagnostics', version: '0.3.1', checkedAt: new Date().toISOString(), uid: typeof process.getuid === 'function' ? process.getuid() : null, gid: typeof process.getgid === 'function' ? process.getgid() : null, overall: overall, checks: checks, output: appData ? { json: path.join(appData, 'bmwweather-diagnostics.json'), text: path.join(appData, 'bmwweather-diagnostics.txt') } : null };
   const saved = writeReport(report, appData);
   console.log('[BMW-WEATHER-DIAG] ' + JSON.stringify({ overall: overall, saved: saved, checks: statuses }));
 }
 let runBusy = false;
-async function run() {
+async function run(appDataOverride) {
   if (runBusy) return;
   runBusy = true;
-  try { await runOnce(); }
+  try { await runOnce(appDataOverride); }
   finally { runBusy = false; }
 }
 async function loop() {
@@ -492,14 +492,19 @@ async function loop() {
 }
 function watchRequests() {
   try {
-    const appData = diagnosticsAppDataDir();
-    if (!appData) return;
-    const trigger = path.join(appData, 'bmwweather-diagnostics.request');
-    if (fs.existsSync(trigger)) {
+    // The RHMI app writes the request under its own runtime UID. Do not rely
+    // on a guessed OAP registry location: scan OAP data directories and use
+    // the exact directory containing the request marker as the report target.
+    const dirs = fs.readdirSync(OAP_ROOT).filter(name => /^oap_\\d+$/.test(name));
+    for (let i = 0; i < dirs.length; i++) {
+      const appData = path.join(OAP_ROOT, dirs[i], 'data');
+      const trigger = path.join(appData, 'bmwweather-diagnostics.request');
+      if (!fs.existsSync(trigger)) continue;
       const request = readJson(trigger);
       fs.unlinkSync(trigger);
-      console.log('[BMW-WEATHER-DIAG] manual request received: ' + (request && request.source || 'unknown'));
-      run().catch(e => console.error('[BMW-WEATHER-DIAG] request failed:', e.stack || e.message));
+      console.log('[BMW-WEATHER-DIAG] manual request received from ' + appData + ': ' + (request && request.source || 'unknown'));
+      run(appData).catch(e => console.error('[BMW-WEATHER-DIAG] request failed:', e.stack || e.message));
+      return;
     }
   } catch (e) {
     console.error('[BMW-WEATHER-DIAG] request watcher:', e.code || e.message);
