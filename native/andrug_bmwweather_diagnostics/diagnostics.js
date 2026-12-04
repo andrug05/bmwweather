@@ -373,6 +373,17 @@ async function runOnce() {
   const api = network.api;
   checks.metNorway = result(api.ok && api.weatherDays > 0 ? 'ok' : 'error',
     api.ok && api.weatherDays > 0 ? 'wttr.in returned a forecast' : 'wttr.in request or forecast validation failed', api);
+
+  // A per-app lease file is not a reliable health criterion on every MGU
+  // Store/uplink build. The decisive test is whether the actual Diagnostics
+  // UID can use the system lease to resolve DNS and fetch the weather API.
+  if (!lease.ownLease && lease.systemLease && dnsResult.ok && api.ok && api.weatherDays > 0) {
+    checks.uplink.status = 'ok';
+    checks.uplink.details = 'System MGU uplink lease is active; Diagnostics UID 12257 successfully resolved wttr.in and fetched a forecast. A separate per-app lease file is not required for this working route.';
+    checks.uplink.functionalNetworkTest = 'passed';
+  } else {
+    checks.uplink.functionalNetworkTest = dnsResult.ok && api.ok ? 'passed' : 'failed';
+  }
   checks.cache = cacheCheck();
   checks.cacheWritePermission = bridgeCacheWriteCheck();
   checks.bridgeDiagnostics = (function () {
@@ -383,7 +394,7 @@ async function runOnce() {
   const statuses = Object.keys(checks).map(k => checks[k].status);
   const overall = statuses.indexOf('error') !== -1 ? 'ERROR' : (statuses.indexOf('warning') !== -1 ? 'WARNING' : 'OK');
   const appData = diagnosticsAppDataDir();
-  const report = { application: 'BMW Weather Diagnostics', version: '0.2.3', checkedAt: new Date().toISOString(), uid: typeof process.getuid === 'function' ? process.getuid() : null, gid: typeof process.getgid === 'function' ? process.getgid() : null, overall: overall, checks: checks, output: appData ? { json: path.join(appData, 'bmwweather-diagnostics.json'), text: path.join(appData, 'bmwweather-diagnostics.txt') } : null };
+  const report = { application: 'BMW Weather Diagnostics', version: '0.2.4', checkedAt: new Date().toISOString(), uid: typeof process.getuid === 'function' ? process.getuid() : null, gid: typeof process.getgid === 'function' ? process.getgid() : null, overall: overall, checks: checks, output: appData ? { json: path.join(appData, 'bmwweather-diagnostics.json'), text: path.join(appData, 'bmwweather-diagnostics.txt') } : null };
   const saved = writeReport(report, appData);
   console.log('[BMW-WEATHER-DIAG] ' + JSON.stringify({ overall: overall, saved: saved, checks: statuses }));
 }
