@@ -21,8 +21,8 @@ const ROOT = path.resolve(__dirname, '..');
 const CONFIG_PATH = process.env.BMW_WEATHER_CONFIG || path.join(ROOT, 'config.json');
 const DATA_DIR = '/var/opt/public/oap/oap_12214/data';
 const DEFAULT_CACHE = path.join(DATA_DIR, 'weatherDataCache.json');
-const DIAGNOSTICS_PATH = path.join(DATA_DIR, 'bmwweather-diagnostics.json');
-const diagnostics = { component: 'BMW Weather Bridge', version: '0.2.4', startedAt: new Date().toISOString(), updatedAt: null, overall: 'starting', stages: {}, lastError: null, lastSuccess: null };
+const DIAGNOSTICS_PATH = path.join(DATA_DIR, 'bmwweather-bridge-status.json');
+const diagnostics = { component: 'BMW Weather Bridge', version: '0.3.0', startedAt: new Date().toISOString(), updatedAt: null, overall: 'starting', stages: {}, lastError: null, lastSuccess: null };
 function stage(name, status, details) {
   diagnostics.stages[name] = Object.assign({ status: status, at: new Date().toISOString() }, details || {});
   diagnostics.updatedAt = new Date().toISOString();
