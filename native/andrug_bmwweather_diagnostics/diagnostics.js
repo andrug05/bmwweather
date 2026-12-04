@@ -475,16 +475,30 @@ async function runOnce(appDataOverride) {
   const statuses = Object.keys(checks).map(k => checks[k].status);
   const overall = statuses.indexOf('error') !== -1 ? 'ERROR' : (statuses.indexOf('warning') !== -1 ? 'WARNING' : 'OK');
   const appData = appDataOverride || diagnosticsAppDataDir();
-  const report = { application: 'BMW Weather Diagnostics', version: '0.3.1', checkedAt: new Date().toISOString(), uid: typeof process.getuid === 'function' ? process.getuid() : null, gid: typeof process.getgid === 'function' ? process.getgid() : null, overall: overall, checks: checks, output: appData ? { json: path.join(appData, 'bmwweather-diagnostics.json'), text: path.join(appData, 'bmwweather-diagnostics.txt') } : null };
+  const report = { application: 'BMW Weather Diagnostics', version: '0.3.3', checkedAt: new Date().toISOString(), uid: typeof process.getuid === 'function' ? process.getuid() : null, gid: typeof process.getgid === 'function' ? process.getgid() : null, overall: overall, checks: checks, output: appData ? { json: path.join(appData, 'bmwweather-diagnostics.json'), text: path.join(appData, 'bmwweather-diagnostics.txt') } : null };
   const saved = writeReport(report, appData);
   console.log('[BMW-WEATHER-DIAG] ' + JSON.stringify({ overall: overall, saved: saved, checks: statuses }));
 }
 let runBusy = false;
+let pendingAppData = null;
 async function run(appDataOverride) {
-  if (runBusy) return;
+  if (runBusy) {
+    // Never discard a manual RHMI request just because the periodic check is
+    // currently running. The watcher removes the marker, so retain its exact
+    // app data directory and run it as soon as the active check completes.
+    if (appDataOverride) pendingAppData = appDataOverride;
+    return;
+  }
   runBusy = true;
   try { await runOnce(appDataOverride); }
-  finally { runBusy = false; }
+  finally {
+    runBusy = false;
+    if (pendingAppData) {
+      const nextAppData = pendingAppData;
+      pendingAppData = null;
+      setImmediate(() => run(nextAppData).catch(e => console.error('[BMW-WEATHER-DIAG] queued request failed:', e.stack || e.message)));
+    }
+  }
 }
 async function loop() {
   try { await run(); } catch (e) { console.error('[BMW-WEATHER-DIAG] fatal:', e.stack || e.message); }
