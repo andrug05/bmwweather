@@ -127,11 +127,32 @@ class BmwWeatherDiagnostics extends OnlineApp {
       .catch(err => logger.warn('RHMI update ' + key + ': ' + err.message));
   }
 
+  _loadReport() {
+    const candidates = [
+      { path: REPORT, label: 'app' },
+      { path: '/var/opt/public/oap/oap_12214/data/bmwweather-diagnostics.json', label: 'shared-weather' }
+    ];
+    const reports = [];
+    candidates.forEach(candidate => {
+      try {
+        const value = JSON.parse(fs.readFileSync(candidate.path, 'utf8'));
+        if (value && value.checks) {
+          value._readFrom = candidate.label;
+          value._readPath = candidate.path;
+          reports.push(value);
+        }
+      } catch (err) {}
+    });
+    reports.sort((a, b) => {
+      const ta = Date.parse(a.checkedAt || '') || 0;
+      const tb = Date.parse(b.checkedAt || '') || 0;
+      return tb - ta;
+    });
+    return reports.length ? reports[0] : null;
+  }
+
   _render() {
-    let report = null;
-    try {
-      report = JSON.parse(fs.readFileSync(REPORT, 'utf8'));
-    } catch (err) {}
+    const report = this._loadReport();
     if (!report || !report.checks) {
       this._setText('overall', 'Состояние: нет отчёта');
       this._setText('bridge', 'Bridge: ожидает диагностику');
@@ -143,7 +164,7 @@ class BmwWeatherDiagnostics extends OnlineApp {
       this._setText('updated', 'Нажмите «Проверить» для запуска');
       return;
     }
-    this._setText('overall', 'Итог: ' + report.overall);
+    this._setText('overall', 'Итог: ' + report.overall + ' · diag ' + (report.version || '?') + ' · ' + (report._readFrom || 'unknown'));
     const c = report.checks;
     const line = (key, title) => title + ': ' +
       (c[key] ? String(c[key].status || 'unknown').toUpperCase() + ' — ' + (c[key].details || '') : 'нет данных');
@@ -153,7 +174,7 @@ class BmwWeatherDiagnostics extends OnlineApp {
     this._setText('metNorway', line('metNorway', 'wttr.in'));
     this._setText('cache', line('cache', 'Кэш погоды'));
     this._setText('permissions', line('cacheWritePermission', 'Права записи'));
-    this._setText('updated', 'Проверено: ' + (report.checkedAt || '—'));
+    this._setText('updated', 'Проверено: ' + (report.checkedAt || '—') + ' · ' + (report._readFrom || 'unknown'));
     if (this._showingDetails) this._renderDetails(report);
   }
 
@@ -173,7 +194,7 @@ class BmwWeatherDiagnostics extends OnlineApp {
     const fmt = value => {
       try { return typeof value === 'string' ? value : JSON.stringify(value); } catch (e) { return String(value); }
     };
-    this._setText('overall', 'ПОДРОБНЫЙ ОТЧЁТ · CACHE');
+    this._setText('overall', 'CACHE · diag ' + (report.version || '?') + ' · ' + (report._readFrom || 'unknown'));
     this._setText('bridge', 'Файл: ' + (cache.exists ? 'есть' : 'нет') + ' · ' + (cache.bytes || 0) + ' байт · ' + (cache.mtime || 'mtime —'));
     this._setText('uplink', 'Корень: ' + (d.rootType || '—') + ' · keys: ' + fmt(d.rootKeys || d.topLevelKeys || []).slice(0, 70));
     this._setText('dns', 'Дни: ' + (d.forecastDays === undefined ? '—' : d.forecastDays) + ' · timestamp: ' + (d.timestamp || '—'));
