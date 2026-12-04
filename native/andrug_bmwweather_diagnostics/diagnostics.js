@@ -112,14 +112,51 @@ function processInfo() {
   } catch (e) {}
   return found;
 }
+function findLeaseFiles() {
+  const found = [];
+  function add(file, source) {
+    const raw = readJson(file);
+    const st = statInfo(file);
+    found.push({
+      path: file, source: source, exists: st.exists, readable: !!raw,
+      uid: st.uid === undefined ? null : st.uid,
+      gid: st.gid === undefined ? null : st.gid,
+      mode: st.mode || null,
+      lease: raw ? {
+        ip: raw.ip || null, interface: raw.interface || null,
+        router: raw.router || null, dns: Array.isArray(raw.dns) ? raw.dns : [],
+        updated: raw.updated || null, leaseSeconds: raw.leaseSeconds || null
+      } : null,
+      error: st.error || null
+    });
+  }
+  add(OWN_LEASE, 'diagnostics-fixed-uid-path');
+  add(SYSTEM_LEASE, 'system');
+  try {
+    fs.readdirSync(OAP_ROOT).filter(x => /^oap_\\d+$/.test(x)).forEach(name => {
+      const file = path.join(OAP_ROOT, name, 'data', 'uplink.json');
+      if (file !== OWN_LEASE) add(file, name);
+    });
+  } catch (e) {}
+  return found;
+}
 function dnsServers() {
-  const own = readJson(OWN_LEASE);
-  const sys = readJson(SYSTEM_LEASE);
-  const lease = own || sys;
-  const servers = lease && Array.isArray(lease.dns) ? lease.dns.filter(x => net.isIP(x)) : [];
-  // Match the Bridge resolver fallback when the lease is not yet materialized.
-  ['1.1.1.1', '8.8.8.8'].forEach(ip => { if (servers.indexOf(ip) < 0) servers.push(ip); });
-  return { ownLease: !!(own && own.ip), systemLease: !!(sys && sys.ip), leaseSource: own && own.ip ? 'app' : (sys && sys.ip ? 'system' : 'public-fallback'), servers: servers };
+  const leases = findLeaseFiles();
+  const valid = [];
+  leases.forEach(item => {
+    if (item.lease && item.lease.ip && Array.isArray(item.lease.dns)) {
+      item.lease.dns.forEach(ip => {
+        if (net.isIP(ip) && !valid.some(x => x.server === ip)) valid.push({ server: ip, leasePath: item.path, leaseSource: item.source });
+      });
+    }
+  });
+  const own = leases.find(x => x.path === OWN_LEASE && x.lease && x.lease.ip);
+  const sys = leases.find(x => x.path === SYSTEM_LEASE && x.lease && x.lease.ip);
+  return {
+    ownLease: !!own, systemLease: !!sys,
+    leaseSource: own ? 'app' : (sys ? 'system-only' : 'no-lease'),
+    servers: valid.map(x => x.server), serverSources: valid, leaseFiles: leases
+  };
 }
 function resolveHost(host, servers) {
   return new Promise(resolve => {
@@ -262,11 +299,18 @@ async function runOnce() {
   const checks = {};
   checks.bridge = bridgeCheck();
   checks.uplink = result(lease.ownLease ? 'ok' : (lease.systemLease ? 'warning' : 'error'),
-    lease.ownLease ? 'App-specific uplink lease is present' : (lease.systemLease ? 'System uplink is online, but no app-specific lease was found' : 'No active MGU uplink lease found'),
-    { leaseSource: lease.leaseSource, dnsServers: lease.servers });
+    lease.ownLease ? 'App-specific uplink lease is present at the expected diagnostics UID path' : (lease.systemLease ? 'System uplink is online, but diagnostics UID lease is absent at the expected path' : 'No active MGU uplink lease found'),
+    { leaseSource: lease.leaseSource, dnsServers: lease.servers, serverSources: lease.serverSources, leaseFiles: lease.leaseFiles });
   const network = await withUplinkIdentity(async function () {
-    const dnsResult = await resolveHost(API, lease.servers);
-    const api = await checkApi(lease.servers);
+    const dnsAttempts = [];
+    for (let i = 0; i < lease.servers.length; i++) {
+      const attempt = await resolveHost(API, [lease.servers[i]]);
+      dnsAttempts.push({ server: lease.servers[i], ok: attempt.ok, addresses: attempt.addresses || [], error: attempt.error || null });
+    }
+    const successful = dnsAttempts.find(x => x.ok);
+    const dnsResult = successful ? { ok: true, addresses: successful.addresses, server: successful.server, attempts: dnsAttempts } :
+      { ok: false, error: lease.servers.length ? 'All lease-provided DNS servers failed' : 'No DNS servers found in any readable MGU uplink lease', attempts: dnsAttempts };
+    const api = successful ? await checkApi([successful.server]) : { ok: false, error: 'Skipped: no lease-provided DNS server resolved wttr.in' };
     return { dnsResult: dnsResult, api: api };
   });
   const dnsResult = network.dnsResult;
@@ -284,7 +328,7 @@ async function runOnce() {
   const statuses = Object.keys(checks).map(k => checks[k].status);
   const overall = statuses.indexOf('error') !== -1 ? 'ERROR' : (statuses.indexOf('warning') !== -1 ? 'WARNING' : 'OK');
   const appData = diagnosticsAppDataDir();
-  const report = { application: 'BMW Weather Diagnostics', version: '0.2.8', checkedAt: new Date().toISOString(), uid: typeof process.getuid === 'function' ? process.getuid() : null, gid: typeof process.getgid === 'function' ? process.getgid() : null, overall: overall, checks: checks, output: appData ? { json: path.join(appData, 'bmwweather-diagnostics.json'), text: path.join(appData, 'bmwweather-diagnostics.txt') } : null };
+  const report = { application: 'BMW Weather Diagnostics', version: '0.2.1', checkedAt: new Date().toISOString(), uid: typeof process.getuid === 'function' ? process.getuid() : null, gid: typeof process.getgid === 'function' ? process.getgid() : null, overall: overall, checks: checks, output: appData ? { json: path.join(appData, 'bmwweather-diagnostics.json'), text: path.join(appData, 'bmwweather-diagnostics.txt') } : null };
   const saved = writeReport(report, appData);
   console.log('[BMW-WEATHER-DIAG] ' + JSON.stringify({ overall: overall, saved: saved, checks: statuses }));
 }
