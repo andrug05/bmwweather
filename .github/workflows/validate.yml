@@ -25,7 +25,8 @@ jobs:
           node --check native/andrug_bmwweather_bridge/uplink.js
           node --check native/andrug_bmwweather_diagnostics/diagnostics.js
           node --check apps/andrug_bmwweather_diagnostics/src/diagnostics.js
-          grep -q "bmwweather-diagnostics.json" native/andrug_bmwweather_bridge/bridge.js
+          grep -q "bmwweather-bridge-status.json" native/andrug_bmwweather_bridge/bridge.js
+          grep -q "bmwweather-diagnostics.json" native/andrug_bmwweather_diagnostics/diagnostics.js
           grep -q "bmwweather-diagnostics.txt" native/andrug_bmwweather_diagnostics/diagnostics.js
           echo "Bridge, background diagnostics and native RHMI app syntax OK"
       - name: Validate JSON manifests
