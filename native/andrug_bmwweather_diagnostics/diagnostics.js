@@ -267,7 +267,7 @@ function cacheCheck() {
   const root = Array.isArray(payload) ? payload[0] : payload;
   const days = root && root.data && root.data.weatherList;
   const valid = !!(root && root.timestamp && root.location && root.data && Array.isArray(days) && days.length > 0);
-  if (valid) return result('ok', 'Cache JSON and native weatherList envelope are present', Object.assign({}, info, { rootIsArray: Array.isArray(payload), forecastDays: days.length, timestamp: root.timestamp }));
+  if (valid) return result('ok', 'Cache JSON and native weatherList envelope are present', Object.assign({}, info, { rootIsArray: Array.isArray(payload), rootType: Array.isArray(payload) ? 'array' : typeof payload, topLevelKeys: payload && typeof payload === 'object' ? Object.keys(payload).slice(0, 30) : [], rootKeys: Object.keys(root).slice(0, 30), forecastDays: days.length, timestamp: root.timestamp, location: root.location || null, dataKeys: Object.keys(root.data).slice(0, 30), sampleWeatherKeys: days[0] && typeof days[0] === 'object' ? Object.keys(days[0]).slice(0, 30) : [] }));
 
   // The Bridge validates the complete native payload before writing it and
   // records a successful read-back in its own status report. Prefer that
