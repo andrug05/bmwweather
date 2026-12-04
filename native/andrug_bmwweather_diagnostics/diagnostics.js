@@ -264,14 +264,33 @@ function cacheCheck() {
   if (!info.exists) return result('error', 'Native Weather cache is missing', info);
   const payload = readJson(CACHE);
   if (!payload) return result('error', 'Cache is not readable JSON', info);
+
   const root = Array.isArray(payload) ? payload[0] : payload;
-  const days = root && root.data && root.data.weatherList;
-  const valid = !!(root && root.timestamp && root.location && root.data && Array.isArray(days) && days.length > 0);
-  if (valid) return result('ok', 'Cache JSON and native weatherList envelope are present', Object.assign({}, info, { rootIsArray: Array.isArray(payload), rootType: Array.isArray(payload) ? 'array' : typeof payload, topLevelKeys: payload && typeof payload === 'object' ? Object.keys(payload).slice(0, 30) : [], rootKeys: Object.keys(root).slice(0, 30), forecastDays: days.length, timestamp: root.timestamp, location: root.location || null, dataKeys: Object.keys(root.data).slice(0, 30), sampleWeatherKeys: days[0] && typeof days[0] === 'object' ? Object.keys(days[0]).slice(0, 30) : [] }));
+  const rootIsObject = !!root && typeof root === 'object';
+  const rootKeys = rootIsObject ? Object.keys(root).slice(0, 40) : [];
+  const topLevelKeys = payload && typeof payload === 'object' ? Object.keys(payload).slice(0, 40) : [];
+  const data = rootIsObject && root.data && typeof root.data === 'object' ? root.data : null;
+  const days = data && data.weatherList;
+  const details = Object.assign({}, info, {
+    payloadType: Array.isArray(payload) ? 'array' : typeof payload,
+    payloadLength: Array.isArray(payload) ? payload.length : null,
+    rootIsArray: Array.isArray(payload),
+    rootType: root === null ? 'null' : (Array.isArray(root) ? 'array' : typeof root),
+    topLevelKeys: topLevelKeys,
+    rootKeys: rootKeys,
+    forecastDays: Array.isArray(days) ? days.length : 0,
+    timestamp: rootIsObject ? (root.timestamp || null) : null,
+    location: rootIsObject ? (root.location || null) : null,
+    dataKeys: data ? Object.keys(data).slice(0, 40) : [],
+    sampleWeatherKeys: Array.isArray(days) && days[0] && typeof days[0] === 'object' ? Object.keys(days[0]).slice(0, 40) : []
+  });
+
+  const valid = !!(rootIsObject && root.timestamp && root.location && data && Array.isArray(days) && days.length > 0);
+  if (valid) return result('ok', 'Cache JSON and native weatherList envelope are present', details);
 
   // The Bridge validates the complete native payload before writing it and
   // records a successful read-back in its own status report. Prefer that
-  // runtime evidence over a brittle duplicate schema check here.
+  // runtime evidence over a brittle duplicate schema check.
   const bridge = readJson(BRIDGE_REPORT);
   const write = bridge && bridge.stages && bridge.stages.cache_write;
   const writeDetails = write && write.details || {};
@@ -283,14 +302,11 @@ function cacheCheck() {
     Number.isFinite(bridgeTime) && Number.isFinite(cacheTime) &&
     cacheTime <= bridgeTime + 60000 && bridgeTime - cacheTime <= 6 * 60 * 60 * 1000;
   if (recentSuccessfulWrite) {
-    return result('ok', 'Cache JSON exists; Bridge reports a recent validated native cache write and successful read-back', Object.assign({}, info, {
-      rootIsArray: Array.isArray(payload), rootKeys: root && typeof root === 'object' ? Object.keys(root).slice(0, 30) : [],
+    return result('ok', 'Cache JSON exists; Bridge reports a recent validated native cache write and successful read-back', Object.assign({}, details, {
       bridgeLastSuccess: bridge.lastSuccess, bridgeCacheWrite: writeDetails
     }));
   }
-  return result('warning', 'JSON exists, but its envelope differs from the native Weather format and Bridge has not confirmed a recent successful cache write', Object.assign({}, info, {
-    rootIsArray: Array.isArray(payload), rootKeys: root && typeof root === 'object' ? Object.keys(root).slice(0, 30) : [],
-    forecastDays: Array.isArray(days) ? days.length : 0, timestamp: root && root.timestamp || null,
+  return result('warning', 'JSON exists, but its envelope differs from the native Weather format and Bridge has not confirmed a recent successful cache write', Object.assign({}, details, {
     bridgeLastSuccess: bridge && bridge.lastSuccess || null, bridgeCacheWrite: writeDetails
   }));
 }
@@ -419,7 +435,7 @@ async function runOnce() {
   const statuses = Object.keys(checks).map(k => checks[k].status);
   const overall = statuses.indexOf('error') !== -1 ? 'ERROR' : (statuses.indexOf('warning') !== -1 ? 'WARNING' : 'OK');
   const appData = diagnosticsAppDataDir();
-  const report = { application: 'BMW Weather Diagnostics', version: '0.2.6', checkedAt: new Date().toISOString(), uid: typeof process.getuid === 'function' ? process.getuid() : null, gid: typeof process.getgid === 'function' ? process.getgid() : null, overall: overall, checks: checks, output: appData ? { json: path.join(appData, 'bmwweather-diagnostics.json'), text: path.join(appData, 'bmwweather-diagnostics.txt') } : null };
+  const report = { application: 'BMW Weather Diagnostics', version: '0.2.7', checkedAt: new Date().toISOString(), uid: typeof process.getuid === 'function' ? process.getuid() : null, gid: typeof process.getgid === 'function' ? process.getgid() : null, overall: overall, checks: checks, output: appData ? { json: path.join(appData, 'bmwweather-diagnostics.json'), text: path.join(appData, 'bmwweather-diagnostics.txt') } : null };
   const saved = writeReport(report, appData);
   console.log('[BMW-WEATHER-DIAG] ' + JSON.stringify({ overall: overall, saved: saved, checks: statuses }));
 }
