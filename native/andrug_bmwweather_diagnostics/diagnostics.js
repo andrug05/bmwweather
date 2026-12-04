@@ -133,7 +133,7 @@ function findLeaseFiles() {
   add(OWN_LEASE, 'diagnostics-fixed-uid-path');
   add(SYSTEM_LEASE, 'system');
   try {
-    fs.readdirSync(OAP_ROOT).filter(x => /^oap_\\d+$/.test(x)).forEach(name => {
+    fs.readdirSync(OAP_ROOT).filter(x => /^oap_\d+$/.test(x)).forEach(name => {
       const file = path.join(OAP_ROOT, name, 'data', 'uplink.json');
       if (file !== OWN_LEASE) add(file, name);
     });
