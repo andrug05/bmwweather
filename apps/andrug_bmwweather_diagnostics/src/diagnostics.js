@@ -190,18 +190,26 @@ class BmwWeatherDiagnostics extends OnlineApp {
     const c = report.checks || {};
     const cache = c.cache || {};
     const d = cache.details || {}; // cacheCheck() nests parsed cache fields under checks.cache.details.
-    const bridgeCache = d.bridgeCacheWrite || {};
+    const bd = c.bridgeDiagnostics || {};
+    const b = bd.details || {};
+    const stages = b.stages || {};
     const fmt = value => {
       try { return typeof value === 'string' ? value : JSON.stringify(value); } catch (e) { return String(value); }
     };
-    this._setText('overall', 'CACHE · diag ' + (report.version || '?') + ' · ' + (report._readFrom || 'unknown'));
-    this._setText('bridge', 'Файл: ' + (cache.exists ? 'есть' : 'нет') + ' · ' + (cache.bytes || 0) + ' байт · ' + (cache.mtime || 'mtime —'));
-    this._setText('uplink', 'Корень: ' + (d.rootType || '—') + ' · keys: ' + fmt(d.rootKeys || d.topLevelKeys || []).slice(0, 70));
-    this._setText('dns', 'Дни: ' + (d.forecastDays === undefined ? '—' : d.forecastDays) + ' · timestamp: ' + (d.timestamp || '—'));
-    this._setText('metNorway', 'location: ' + fmt(d.location || null).slice(0, 100));
-    this._setText('cache', 'data keys: ' + fmt(d.dataKeys || []).slice(0, 100));
-    this._setText('permissions', 'Bridge readBack: ' + (bridgeCache.readBack === true ? 'yes' : 'no') + ' · last: ' + (d.bridgeLastSuccess || '—'));
-    this._setText('updated', 'Проверено: ' + (report.checkedAt || '—'));
+    const stage = name => stages[name] || {};
+    const brief = (name, label) => {
+      const s = stage(name);
+      return label + ': ' + (s.status || '—') + (s.message ? ' · ' + s.message : '');
+    };
+    this._setText('overall', 'BRIDGE · v' + (b.version || '?') + ' · ' + (b.overall || bd.status || '?'));
+    this._setText('bridge', 'Запуск: ' + (b.startedAt || '—') + ' · обновлён: ' + (b.updatedAt || '—'));
+    this._setText('uplink', brief('uplink', 'MGU uplink'));
+    this._setText('dns', brief('dns', 'DNS'));
+    this._setText('metNorway', brief('https', 'WTTR HTTPS'));
+    this._setText('cache', brief('forecast', 'Прогноз') + ' · ' + brief('payload', 'Payload'));
+    const w = stage('cacheWrite');
+    this._setText('permissions', 'Запись: ' + (w.status || '—') + ' · readBack: ' + (w.readBack === true ? 'yes' : w.readBack === false ? 'no' : '—') + ' · ' + (w.path || ''));
+    this._setText('updated', 'lastSuccess: ' + (b.lastSuccess || '—') + ' · ошибка: ' + fmt(b.lastError || 'нет').slice(0, 110));
   }
 
   _requestCheck() {
