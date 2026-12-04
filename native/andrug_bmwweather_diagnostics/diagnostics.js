@@ -495,7 +495,7 @@ function watchRequests() {
     // The RHMI app writes the request under its own runtime UID. Do not rely
     // on a guessed OAP registry location: scan OAP data directories and use
     // the exact directory containing the request marker as the report target.
-    const dirs = fs.readdirSync(OAP_ROOT).filter(name => /^oap_\\d+$/.test(name));
+    const dirs = fs.readdirSync(OAP_ROOT).filter(name => /^oap_\d+$/.test(name));
     for (let i = 0; i < dirs.length; i++) {
       const appData = path.join(OAP_ROOT, dirs[i], 'data');
       const trigger = path.join(appData, 'bmwweather-diagnostics.request');
