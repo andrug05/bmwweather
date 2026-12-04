@@ -20,7 +20,8 @@ const ROWS = {
   cache: 'diagCache',
   permissions: 'diagPermissions',
   updated: 'diagUpdated',
-  run: 'diagRun'
+  run: 'diagRun',
+  details: 'diagDetails'
 };
 
 function truth(value) {
@@ -38,6 +39,7 @@ class BmwWeatherDiagnostics extends OnlineApp {
     this._components = {};
     this._poll = null;
     this._lastPress = 0;
+    this._showingDetails = false;
     this.on('initialized', () => this._initialize()
       .catch(err => logger.error('Diagnostics init failed: ' + (err.stack || err.message))));
     this.on('entryPointExecute', uuid => this._openEntry(uuid));
@@ -66,9 +68,11 @@ class BmwWeatherDiagnostics extends OnlineApp {
     if (missing.length) return Promise.reject(new Error('Missing RHMI components: ' + missing.join(', ')));
 
     this._components.run.on('action', () => this._requestCheck());
+    this._components.details.on('action', () => this._toggleDetails());
     this.rhmiApplication.on('userEvent', ev => {
-      if (!ev || ev.eventType !== 'ACTION' || Number(ev.sourceId) !== Number(this._components.run.getId())) return;
-      this._requestCheck();
+      if (!ev || ev.eventType !== 'ACTION') return;
+      if (Number(ev.sourceId) === Number(this._components.run.getId())) this._requestCheck();
+      if (Number(ev.sourceId) === Number(this._components.details.getId())) this._toggleDetails();
     });
     this._state.on('visible', ev => {
       if (truth(ev && ev.visible)) this._startPolling();
@@ -150,6 +154,32 @@ class BmwWeatherDiagnostics extends OnlineApp {
     this._setText('metNorway', line('metNorway', 'wttr.in'));
     this._setText('cache', line('cache', 'Кэш погоды'));
     this._setText('permissions', line('cacheWritePermission', 'Права записи'));
+    this._setText('updated', 'Проверено: ' + (report.checkedAt || '—'));
+    if (this._showingDetails) this._renderDetails(report);
+  }
+
+  _toggleDetails() {
+    this._showingDetails = !this._showingDetails;
+    const button = this._components.details;
+    if (button) Promise.resolve(button.setValue(0, 'Text', this._showingDetails ? 'К статусу' : 'Подробный отчёт', 'Text')).catch(() => {});
+    this._render();
+  }
+
+  _renderDetails(report) {
+    const c = report.checks || {};
+    const cache = c.cache || {};
+    const d = cache.details || {};
+    const bridgeCache = d.bridgeCacheWrite || {};
+    const fmt = value => {
+      try { return typeof value === 'string' ? value : JSON.stringify(value); } catch (e) { return String(value); }
+    };
+    this._setText('overall', 'ПОДРОБНЫЙ ОТЧЁТ · CACHE');
+    this._setText('bridge', 'Файл: ' + (cache.exists ? 'есть' : 'нет') + ' · ' + (cache.bytes || 0) + ' байт · ' + (cache.mtime || 'mtime —'));
+    this._setText('uplink', 'Корень: ' + (d.rootType || '—') + ' · keys: ' + fmt(d.rootKeys || d.topLevelKeys || []).slice(0, 70));
+    this._setText('dns', 'Дни: ' + (d.forecastDays === undefined ? '—' : d.forecastDays) + ' · timestamp: ' + (d.timestamp || '—'));
+    this._setText('metNorway', 'location: ' + fmt(d.location || null).slice(0, 100));
+    this._setText('cache', 'data keys: ' + fmt(d.dataKeys || []).slice(0, 100));
+    this._setText('permissions', 'Bridge readBack: ' + (bridgeCache.readBack === true ? 'yes' : 'no') + ' · last: ' + (d.bridgeLastSuccess || '—'));
     this._setText('updated', 'Проверено: ' + (report.checkedAt || '—'));
   }
 
