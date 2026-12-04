@@ -1,9 +1,11 @@
 {
   "schema": 1,
   "id": "andrug_bmwweather_diagnostics",
-  "version": "0.2.5",
+  "version": "0.2.6",
   "tree": "package",
-  "mguHmi": ["ID7"],
+  "mguHmi": [
+    "ID7"
+  ],
   "modules": [
     "src/diagnostics.js"
   ],
