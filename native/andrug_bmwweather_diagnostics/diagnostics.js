@@ -443,7 +443,8 @@ async function runOnce() {
         days: s.days || s.forecastDays || null
       };
     };
-    return result(bridge.overall === 'ok' ? 'ok' : 'warning', 'Bridge runtime report loaded', {
+    return result(bridge.overall === 'ok' ? 'ok' : 'warning', {
+      message: 'Bridge runtime report loaded',
       file: f, fileInfo: statInfo(f), version: bridge.version || null,
       startedAt: bridge.startedAt || null, updatedAt: bridge.updatedAt || null,
       lastSuccess: bridge.lastSuccess || null, lastError: bridge.lastError || null,
@@ -459,7 +460,7 @@ async function runOnce() {
   const statuses = Object.keys(checks).map(k => checks[k].status);
   const overall = statuses.indexOf('error') !== -1 ? 'ERROR' : (statuses.indexOf('warning') !== -1 ? 'WARNING' : 'OK');
   const appData = diagnosticsAppDataDir();
-  const report = { application: 'BMW Weather Diagnostics', version: '0.2.8', checkedAt: new Date().toISOString(), uid: typeof process.getuid === 'function' ? process.getuid() : null, gid: typeof process.getgid === 'function' ? process.getgid() : null, overall: overall, checks: checks, output: appData ? { json: path.join(appData, 'bmwweather-diagnostics.json'), text: path.join(appData, 'bmwweather-diagnostics.txt') } : null };
+  const report = { application: 'BMW Weather Diagnostics', version: '0.2.9', checkedAt: new Date().toISOString(), uid: typeof process.getuid === 'function' ? process.getuid() : null, gid: typeof process.getgid === 'function' ? process.getgid() : null, overall: overall, checks: checks, output: appData ? { json: path.join(appData, 'bmwweather-diagnostics.json'), text: path.join(appData, 'bmwweather-diagnostics.txt') } : null };
   const saved = writeReport(report, appData);
   console.log('[BMW-WEATHER-DIAG] ' + JSON.stringify({ overall: overall, saved: saved, checks: statuses }));
 }
