@@ -140,6 +140,35 @@ function findLeaseFiles() {
   } catch (e) {}
   return found;
 }
+function uplinkRuntimeInfo() {
+  const statusPath = '/run/mgu-uplink/status.json';
+  const componentPath = '/var/opt/mgu-uplink/current/component.json';
+  const dropinDir = '/var/opt/mgu-uplink/uids.d';
+  const status = readJson(statusPath);
+  const component = readJson(componentPath);
+  const dropins = [];
+  try {
+    fs.readdirSync(dropinDir).filter(name => !/^\\./.test(name)).forEach(name => {
+      const file = path.join(dropinDir, name);
+      let content = '';
+      try { content = fs.readFileSync(file, 'utf8').trim(); } catch (e) {}
+      dropins.push({ name: name, uids: content.split(/[\\s,]+/).filter(Boolean).slice(0, 20) });
+    });
+  } catch (e) {}
+  const bridgeAllowed = dropins.some(x => x.uids.indexOf('12256') !== -1);
+  const diagnosticsAllowed = dropins.some(x => x.uids.indexOf('12257') !== -1);
+  return {
+    statusFile: statInfo(statusPath),
+    status: status ? { state: status.state || null, device: status.device || null, error: status.error || null, wifi: status.wifi ? { enabled: status.wifi.enabled, link: status.wifi.link, ssid: status.wifi.ssid, error: status.wifi.error } : null } : null,
+    componentFile: statInfo(componentPath),
+    componentVersion: component && component.version || null,
+    dropinDirectory: statInfo(dropinDir),
+    dropins: dropins,
+    bridgeUidRegistered: bridgeAllowed,
+    diagnosticsUidRegistered: diagnosticsAllowed
+  };
+}
+
 function dnsServers() {
   const leases = findLeaseFiles();
   const valid = [];
@@ -304,11 +333,29 @@ function writeReport(report, appData) {
 }
 async function runOnce() {
   const lease = dnsServers();
+  const runtime = uplinkRuntimeInfo();
   const checks = {};
   checks.bridge = bridgeCheck();
-  checks.uplink = result(lease.ownLease ? 'ok' : (lease.systemLease ? 'warning' : 'error'),
-    lease.ownLease ? 'App-specific uplink lease is present at the expected diagnostics UID path' : (lease.systemLease ? 'System uplink is online, but diagnostics UID lease is absent at the expected path' : 'No active MGU uplink lease found'),
-    { leaseSource: lease.leaseSource, dnsServers: lease.servers, serverSources: lease.serverSources, leaseFiles: lease.leaseFiles });
+  const uplinkStatus = runtime.status && runtime.status.state;
+  const hasLease = lease.ownLease || lease.systemLease;
+  const registered = runtime.bridgeUidRegistered || runtime.diagnosticsUidRegistered;
+  const uplinkState = hasLease ? (lease.ownLease ? 'ok' : 'warning') : (uplinkStatus === 'online' ? 'warning' : 'error');
+  const uplinkMessage = lease.ownLease
+    ? 'Diagnostics UID lease is present'
+    : lease.systemLease
+      ? 'System lease is present, but Diagnostics UID lease is missing'
+      : uplinkStatus === 'online'
+        ? 'mgu-uplink reports online, but its lease JSON is missing or unreadable'
+        : uplinkStatus
+          ? 'mgu-uplink state is ' + uplinkStatus + (runtime.status && runtime.status.error ? ': ' + runtime.status.error : '') + '; no active lease JSON found'
+          : 'No active lease JSON or readable mgu-uplink status found';
+  checks.uplink = result(uplinkState, uplinkMessage, {
+    leaseSource: lease.leaseSource, dnsServers: lease.servers,
+    serverSources: lease.serverSources, leaseFiles: lease.leaseFiles,
+    runtime: runtime,
+    expectedUidsRegistered: { bridge12256: runtime.bridgeUidRegistered, diagnostics12257: runtime.diagnosticsUidRegistered },
+    anyExpectedUidRegistered: registered
+  });
   const network = await withUplinkIdentity(async function () {
     const dnsAttempts = [];
     for (let i = 0; i < lease.servers.length; i++) {
@@ -336,7 +383,7 @@ async function runOnce() {
   const statuses = Object.keys(checks).map(k => checks[k].status);
   const overall = statuses.indexOf('error') !== -1 ? 'ERROR' : (statuses.indexOf('warning') !== -1 ? 'WARNING' : 'OK');
   const appData = diagnosticsAppDataDir();
-  const report = { application: 'BMW Weather Diagnostics', version: '0.2.2', checkedAt: new Date().toISOString(), uid: typeof process.getuid === 'function' ? process.getuid() : null, gid: typeof process.getgid === 'function' ? process.getgid() : null, overall: overall, checks: checks, output: appData ? { json: path.join(appData, 'bmwweather-diagnostics.json'), text: path.join(appData, 'bmwweather-diagnostics.txt') } : null };
+  const report = { application: 'BMW Weather Diagnostics', version: '0.2.3', checkedAt: new Date().toISOString(), uid: typeof process.getuid === 'function' ? process.getuid() : null, gid: typeof process.getgid === 'function' ? process.getgid() : null, overall: overall, checks: checks, output: appData ? { json: path.join(appData, 'bmwweather-diagnostics.json'), text: path.join(appData, 'bmwweather-diagnostics.txt') } : null };
   const saved = writeReport(report, appData);
   console.log('[BMW-WEATHER-DIAG] ' + JSON.stringify({ overall: overall, saved: saved, checks: statuses }));
 }
