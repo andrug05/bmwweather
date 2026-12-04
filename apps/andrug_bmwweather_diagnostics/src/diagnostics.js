@@ -189,7 +189,7 @@ class BmwWeatherDiagnostics extends OnlineApp {
   _renderDetails(report) {
     const c = report.checks || {};
     const cache = c.cache || {};
-    const d = cache; // Structured cache fields are stored directly on checks.cache.
+    const d = cache.details || {}; // cacheCheck() nests parsed cache fields under checks.cache.details.
     const bridgeCache = d.bridgeCacheWrite || {};
     const fmt = value => {
       try { return typeof value === 'string' ? value : JSON.stringify(value); } catch (e) { return String(value); }
