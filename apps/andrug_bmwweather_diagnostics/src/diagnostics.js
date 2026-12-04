@@ -68,7 +68,6 @@ class BmwWeatherDiagnostics extends OnlineApp {
     if (missing.length) return Promise.reject(new Error('Missing RHMI components: ' + missing.join(', ')));
 
     this._components.run.on('action', () => this._requestCheck());
-    this._components.details.on('action', () => this._toggleDetails());
     this.rhmiApplication.on('userEvent', ev => {
       if (!ev || ev.eventType !== 'ACTION') return;
       if (Number(ev.sourceId) === Number(this._components.run.getId())) this._requestCheck();
@@ -160,6 +159,7 @@ class BmwWeatherDiagnostics extends OnlineApp {
 
   _toggleDetails() {
     this._showingDetails = !this._showingDetails;
+    this._setText('updated', this._showingDetails ? 'Открываю подробный отчёт…' : 'Возврат к общему статусу');
     const button = this._components.details;
     if (button) Promise.resolve(button.setValue(0, 'Text', this._showingDetails ? 'К статусу' : 'Подробный отчёт', 'Text')).catch(() => {});
     this._render();
