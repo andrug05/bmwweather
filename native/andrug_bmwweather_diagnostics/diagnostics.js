@@ -33,7 +33,7 @@ const net = require('net');
 const OAP_ROOT = '/var/opt/public/oap';
 const WEATHER_DATA = '/var/opt/public/oap/oap_12214/data';
 const CACHE = path.join(WEATHER_DATA, 'weatherDataCache.json');
-const BRIDGE_REPORT = path.join(WEATHER_DATA, 'bmwweather-diagnostics.json');
+const BRIDGE_REPORT = path.join(WEATHER_DATA, 'bmwweather-bridge-status.json');
 const APP_ID = 'andrug_bmwweather_diagnostics';
 const APP_REGISTRY = path.join(OAP_ROOT, 'oap_12201', 'data', 'apps', APP_ID + '.json');
 const BRIDGE_DIR = '/var/opt/andrug-bmwweather-bridge/current';
@@ -278,10 +278,18 @@ function writeReport(report, appData) {
     if (!appData) throw new Error('Cannot locate installed BMW Weather Diagnostics app data directory');
     const reportPath = path.join(appData, 'bmwweather-diagnostics.json');
     const summaryPath = path.join(appData, 'bmwweather-diagnostics.txt');
-    const tmp = reportPath + '.tmp';
-    fs.writeFileSync(tmp, JSON.stringify(report, null, 2) + '\n', { mode: 0o644 });
-    fs.renameSync(tmp, reportPath);
-    try { fs.chmodSync(reportPath, 0o644); } catch (e) {}
+    const sharedReportPath = path.join(WEATHER_DATA, 'bmwweather-diagnostics.json');
+    const payload = JSON.stringify(report, null, 2) + '\n';
+    function atomicWrite(file, data) {
+      const tmp = file + '.tmp';
+      fs.writeFileSync(tmp, data, { mode: 0o644 });
+      fs.renameSync(tmp, file);
+      try { fs.chmodSync(file, 0o644); } catch (e) {}
+    }
+    atomicWrite(reportPath, payload);
+    // Bridge and Diagnostics run under different OAP UIDs. Publish a second
+    // read-only copy in the shared Weather data directory that Bridge monitors.
+    atomicWrite(sharedReportPath, payload);
     const verify = JSON.parse(fs.readFileSync(reportPath, 'utf8'));
     const summary = [];
     summary.push('BMW Weather Diagnostics ' + report.version + ' — ' + report.checkedAt);
@@ -289,7 +297,7 @@ function writeReport(report, appData) {
     Object.keys(report.checks).forEach(k => summary.push(k + ': ' + report.checks[k].status + ' — ' + report.checks[k].details));
     fs.writeFileSync(summaryPath, summary.join('\n') + '\n', { mode: 0o644 });
     try { fs.chmodSync(summaryPath, 0o644); } catch (e) {}
-    return { ok: !!verify.checkedAt, bytes: fs.statSync(reportPath).size, directory: appData };
+    return { ok: !!verify.checkedAt, bytes: fs.statSync(reportPath).size, sharedReport: sharedReportPath, directory: appData };
   } catch (e) {
     return { ok: false, error: e.code || e.message };
   }
@@ -328,7 +336,7 @@ async function runOnce() {
   const statuses = Object.keys(checks).map(k => checks[k].status);
   const overall = statuses.indexOf('error') !== -1 ? 'ERROR' : (statuses.indexOf('warning') !== -1 ? 'WARNING' : 'OK');
   const appData = diagnosticsAppDataDir();
-  const report = { application: 'BMW Weather Diagnostics', version: '0.2.1', checkedAt: new Date().toISOString(), uid: typeof process.getuid === 'function' ? process.getuid() : null, gid: typeof process.getgid === 'function' ? process.getgid() : null, overall: overall, checks: checks, output: appData ? { json: path.join(appData, 'bmwweather-diagnostics.json'), text: path.join(appData, 'bmwweather-diagnostics.txt') } : null };
+  const report = { application: 'BMW Weather Diagnostics', version: '0.2.2', checkedAt: new Date().toISOString(), uid: typeof process.getuid === 'function' ? process.getuid() : null, gid: typeof process.getgid === 'function' ? process.getgid() : null, overall: overall, checks: checks, output: appData ? { json: path.join(appData, 'bmwweather-diagnostics.json'), text: path.join(appData, 'bmwweather-diagnostics.txt') } : null };
   const saved = writeReport(report, appData);
   console.log('[BMW-WEATHER-DIAG] ' + JSON.stringify({ overall: overall, saved: saved, checks: statuses }));
 }
