@@ -13,6 +13,7 @@ if (typeof process.getuid === 'function' && process.getuid() === 0) {
 const fs = require('fs');
 const path = require('path');
 const https = require('https');
+const zlib = require('zlib');
 const dns = require('dns');
 const uplink = require('./uplink');
 const urlModule = require('url');
@@ -22,7 +23,7 @@ const CONFIG_PATH = process.env.BMW_WEATHER_CONFIG || path.join(ROOT, 'config.js
 const DATA_DIR = '/var/opt/public/oap/oap_12214/data';
 const DEFAULT_CACHE = path.join(DATA_DIR, 'weatherDataCache.json');
 const DIAGNOSTICS_PATH = path.join(DATA_DIR, 'bmwweather-bridge-status.json');
-const diagnostics = { component: 'BMW Weather Bridge', version: '0.3.0', startedAt: new Date().toISOString(), updatedAt: null, overall: 'starting', stages: {}, lastError: null, lastSuccess: null };
+const diagnostics = { component: 'BMW Weather Bridge', version: '0.3.1', startedAt: new Date().toISOString(), updatedAt: null, overall: 'starting', stages: {}, lastError: null, lastSuccess: null };
 function stage(name, status, details) {
   diagnostics.stages[name] = Object.assign({ status: status, at: new Date().toISOString() }, details || {});
   diagnostics.updatedAt = new Date().toISOString();
@@ -58,9 +59,7 @@ function loadConfig() {
 
 function getJson(url, timeoutMs) {
   return new Promise((resolve, reject) => {
-    // This MGU runs an older Node.js runtime. Use the legacy options-object
-    // overload instead of https.get(url, options, callback), which is not
-    // supported consistently by its bundled HTTPS implementation.
+    // MGU Node 8 compatibility: use the legacy HTTPS options overload.
     const parsed = urlModule.parse(url);
     if (parsed.protocol !== 'https:' || !parsed.hostname) {
       return reject(new Error('Unsupported weather URL: ' + url));
@@ -71,19 +70,55 @@ function getJson(url, timeoutMs) {
       port: parsed.port || 443,
       path: (parsed.pathname || '/') + (parsed.search || ''),
       method: 'GET',
-      headers: { Accept: 'application/json', 'User-Agent': 'BMWWeatherBridge/0.2.4 https://github.com/andrug05/bmwweather/issues' }
+      headers: {
+        Accept: 'application/json',
+        'Accept-Encoding': 'gzip, deflate',
+        'User-Agent': 'BMWWeatherBridge/0.3.1 https://github.com/andrug05/bmwweather/issues'
+      }
     };
     const req = https.get(options, res => {
-      let body = '';
-      res.setEncoding('utf8');
+      const chunks = [];
+      let compressedBytes = 0;
       res.on('data', chunk => {
-        body += chunk;
-        if (body.length > 2 * 1024 * 1024) req.destroy(new Error('Response too large'));
+        compressedBytes += chunk.length;
+        if (compressedBytes > 2 * 1024 * 1024) req.destroy(new Error('Compressed response too large'));
+        else chunks.push(Buffer.from(chunk));
       });
       res.on('end', () => {
-        if (res.statusCode < 200 || res.statusCode >= 300) return reject(new Error('HTTP ' + res.statusCode + ': ' + body.slice(0, 300)));
-        try { resolve(JSON.parse(body)); } catch (e) { reject(new Error('Invalid JSON: ' + e.message)); }
+        const compressed = Buffer.concat(chunks);
+        const encoding = String(res.headers['content-encoding'] || '').toLowerCase().trim();
+        let bodyBuffer;
+        try {
+          if (encoding === 'gzip' || encoding === 'x-gzip' ||
+              (compressed.length > 2 && compressed[0] === 0x1f && compressed[1] === 0x8b)) {
+            bodyBuffer = zlib.gunzipSync(compressed);
+          } else if (encoding === 'deflate') {
+            try { bodyBuffer = zlib.inflateSync(compressed); }
+            catch (inflateError) { bodyBuffer = zlib.inflateRawSync(compressed); }
+          } else if (!encoding || encoding === 'identity') {
+            bodyBuffer = compressed;
+          } else {
+            return reject(new Error('Unsupported Content-Encoding: ' + encoding));
+          }
+        } catch (e) {
+          return reject(new Error('Weather response decompression failed (' + (encoding || 'detected') + '): ' + (e.code || e.message)));
+        }
+        if (bodyBuffer.length > 4 * 1024 * 1024) return reject(new Error('Decompressed response too large'));
+        const body = bodyBuffer.toString('utf8');
+        if (res.statusCode < 200 || res.statusCode >= 300) {
+          return reject(new Error('HTTP ' + res.statusCode + ' (' + encoding + '): ' + body.slice(0, 300)));
+        }
+        try {
+          const parsedBody = JSON.parse(body);
+          if (!parsedBody || typeof parsedBody !== 'object' || Array.isArray(parsedBody)) {
+            return reject(new Error('Weather JSON root is not an object'));
+          }
+          resolve(parsedBody);
+        } catch (e) {
+          reject(new Error('Invalid weather JSON (' + encoding + ', ' + bodyBuffer.length + ' bytes): ' + e.message + '; body=' + body.slice(0, 180)));
+        }
       });
+      res.on('error', reject);
     });
     req.setTimeout(timeoutMs, () => req.destroy(new Error('HTTPS request timeout')));
     req.on('error', reject);
