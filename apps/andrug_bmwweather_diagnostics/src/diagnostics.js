@@ -188,28 +188,59 @@ class BmwWeatherDiagnostics extends OnlineApp {
 
   _renderDetails(report) {
     const c = report.checks || {};
-    const cache = c.cache || {};
-    const d = cache.details || {}; // cacheCheck() nests parsed cache fields under checks.cache.details.
     const bd = c.bridgeDiagnostics || {};
-    const b = bd.details || {};
-    const stages = b.stages || {};
+    const b = bd.details && typeof bd.details === 'object' ? bd.details : {};
+    const stages = b.stages && typeof b.stages === 'object' ? b.stages : {};
+    const cache = c.cache || {};
+    const cacheDetails = cache.details || {};
     const fmt = value => {
-      try { return typeof value === 'string' ? value : JSON.stringify(value); } catch (e) { return String(value); }
+      try { return typeof value === 'string' ? value : JSON.stringify(value); }
+      catch (e) { return String(value); }
     };
-    const stage = name => stages[name] || {};
-    const brief = (name, label) => {
-      const s = stage(name);
-      return label + ': ' + (s.status || '—') + (s.message ? ' · ' + s.message : '');
+    const pickStage = names => {
+      for (let i = 0; i < names.length; i++) {
+        const value = stages[names[i]];
+        if (value && (value.status && value.status !== '—' || value.message || value.at || value.path)) return value;
+      }
+      return null;
     };
-    this._setText('overall', 'BRIDGE · v' + (b.version || '?') + ' · ' + (b.overall || bd.status || '?'));
-    this._setText('bridge', 'Запуск: ' + (b.startedAt || '—') + ' · обновлён: ' + (b.updatedAt || '—'));
-    this._setText('uplink', brief('uplink', 'MGU uplink'));
-    this._setText('dns', brief('dns', 'DNS'));
-    this._setText('metNorway', brief('https', 'WTTR HTTPS'));
-    this._setText('cache', brief('forecast', 'Прогноз') + ' · ' + brief('payload', 'Payload'));
-    const w = stage('cacheWrite');
-    this._setText('permissions', 'Запись: ' + (w.status || '—') + ' · readBack: ' + (w.readBack === true ? 'yes' : w.readBack === false ? 'no' : '—') + ' · ' + (w.path || ''));
-    this._setText('updated', 'lastSuccess: ' + (b.lastSuccess || '—') + ' · ошибка: ' + fmt(b.lastError || 'нет').slice(0, 110));
+    const checkLine = (key, label) => {
+      const item = c[key];
+      if (!item) return label + ': нет данных в отчёте';
+      const detail = item.details;
+      const message = typeof detail === 'string' ? detail :
+        detail && (detail.message || detail.error) ? (detail.message || detail.error) : '';
+      return label + ': ' + (item.status || 'unknown') + (message ? ' · ' + message : '');
+    };
+    const brief = (names, label, fallbackKey) => {
+      const s = pickStage(names);
+      if (s) return label + ': ' + (s.status || 'данные есть') +
+        (s.message ? ' · ' + s.message : '') +
+        (s.path ? ' · ' + s.path : '');
+      return checkLine(fallbackKey, label);
+    };
+    const bridgeFile = b.file || (bd.details && bd.details.file) || 'bmwweather-bridge-status.json';
+    const bridgeInfo = b.fileInfo || (bd.details && bd.details.fileInfo) || null;
+    const bridgeVersion = b.version || (bd.status ? bd.status : 'нет отчёта Bridge');
+    this._setText('overall', 'BRIDGE · ' + bridgeVersion + ' · diag ' + (report.version || '?'));
+    this._setText('bridge', 'Отчёт Bridge: ' + (bridgeInfo && bridgeInfo.exists ? 'найден' : 'не найден') +
+      ' · ' + bridgeFile + (bridgeInfo && bridgeInfo.error ? ' · ' + bridgeInfo.error : ''));
+    this._setText('uplink', brief(['uplink', 'mgu_uplink'], 'MGU uplink', 'uplink'));
+    this._setText('dns', brief(['dns'], 'DNS', 'dns'));
+    this._setText('metNorway', brief(['https', 'wttr_https'], 'WTTR HTTPS', 'metNorway'));
+    this._setText('cache', brief(['forecast', 'forecast_parse'], 'Прогноз', 'cache') +
+      ' · ' + brief(['payload', 'native_payload'], 'Payload', 'cache'));
+    const w = pickStage(['cacheWrite', 'cache_write']);
+    const permission = c.cacheWritePermission || {};
+    this._setText('permissions', w
+      ? 'Запись: ' + (w.status || 'данные есть') + ' · readBack: ' +
+        (w.readBack === true ? 'yes' : w.readBack === false ? 'no' : '—') + ' · ' + (w.path || '')
+      : checkLine('cacheWritePermission', 'Права записи') +
+        (permission.details && typeof permission.details === 'object' && permission.details.directory
+          ? ' · dir ' + fmt(permission.details.directory) : ''));
+    const lastSuccess = b.lastSuccess || '—';
+    const lastError = b.lastError || (bd.details && bd.details.message) || 'нет';
+    this._setText('updated', 'Bridge lastSuccess: ' + lastSuccess + ' · причина: ' + fmt(lastError).slice(0, 100));
   }
 
   _requestCheck() {
