@@ -468,8 +468,12 @@ async function runOnce(appDataOverride) {
   checks.dns = result(dnsResult.ok ? 'ok' : 'error',
     dnsResult.ok ? 'wttr.in hostname resolved' : 'wttr.in DNS lookup failed; public DNS fallbacks were also tested', dnsResult);
   const api = network.api;
-  checks.metNorway = result(api.ok && api.weatherDays > 0 ? 'ok' : 'error',
-    api.ok && api.weatherDays > 0 ? 'wttr.in returned a forecast' : 'wttr.in request or forecast validation failed', api);
+  const apiSummary = api.ok && api.weatherDays > 0
+    ? 'wttr.in returned a forecast'
+    : 'wttr.in failed: ' + (api.error || (api.httpStatus ? 'HTTP ' + api.httpStatus : 'no valid forecast')) +
+      (api.bytes ? '; bytes=' + api.bytes : '') +
+      (api.weatherDays !== undefined ? '; days=' + api.weatherDays : '');
+  checks.metNorway = result(api.ok && api.weatherDays > 0 ? 'ok' : 'error', apiSummary, api);
   checks.internet = result(network.internet ? 'ok' : 'error',
     network.internet ? 'HTTPS connectivity is available independently of the MGU lease and wttr.in DNS' : 'No HTTPS connectivity detected by hostname or direct-IP probes',
     { wttrHttps: api, cloudflareIp: network.ipProbe, googleIp: network.googleProbe });
@@ -519,7 +523,7 @@ async function runOnce(appDataOverride) {
   const statuses = Object.keys(checks).map(k => checks[k].status);
   const overall = statuses.indexOf('error') !== -1 ? 'ERROR' : (statuses.indexOf('warning') !== -1 ? 'WARNING' : 'OK');
   const appData = appDataOverride || diagnosticsAppDataDir();
-  const report = { application: 'BMW Weather Diagnostics', version: '0.3.4', checkedAt: new Date().toISOString(), uid: typeof process.getuid === 'function' ? process.getuid() : null, gid: typeof process.getgid === 'function' ? process.getgid() : null, overall: overall, checks: checks, output: appData ? { json: path.join(appData, 'bmwweather-diagnostics.json'), text: path.join(appData, 'bmwweather-diagnostics.txt') } : null };
+  const report = { application: 'BMW Weather Diagnostics', version: '0.3.5', checkedAt: new Date().toISOString(), uid: typeof process.getuid === 'function' ? process.getuid() : null, gid: typeof process.getgid === 'function' ? process.getgid() : null, overall: overall, checks: checks, output: appData ? { json: path.join(appData, 'bmwweather-diagnostics.json'), text: path.join(appData, 'bmwweather-diagnostics.txt') } : null };
   const saved = writeReport(report, appData);
   console.log('[BMW-WEATHER-DIAG] ' + JSON.stringify({ overall: overall, saved: saved, checks: statuses }));
 }
