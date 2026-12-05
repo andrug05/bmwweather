@@ -1,6 +1,6 @@
 {
   "name": "andrug_bmwweather_diagnostics",
-  "version": "0.3.5",
+  "version": "0.3.6",
   "description": "On-screen BMW Weather Bridge and MGU network diagnostics for iDrive 7",
   "private": false,
   "main": "javascript/runner.js",
