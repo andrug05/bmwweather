@@ -1,7 +1,7 @@
 {
   "id": "andrug-bmwweather-diagnostics",
   "kind": "tool",
-  "version": "0.3.5",
+  "version": "0.3.6",
   "title": "BMW Weather Diagnostics",
   "description": "Standalone diagnostics for BMW Weather Bridge, MGU Store uplink, wttr.in and the native Weather cache",
   "mguHmi": [
