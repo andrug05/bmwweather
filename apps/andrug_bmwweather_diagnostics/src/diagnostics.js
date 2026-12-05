@@ -224,10 +224,25 @@ class BmwWeatherDiagnostics extends OnlineApp {
     const bridgeVersion = b.version || (bd.status ? bd.status : 'нет отчёта Bridge');
     this._setText('overall', 'BRIDGE · ' + bridgeVersion + ' · diag ' + (report.version || '?'));
     this._setText('bridge', 'Отчёт Bridge: ' + (bridgeInfo && bridgeInfo.exists ? 'найден' : 'не найден') +
-      ' · ' + bridgeFile + (bridgeInfo && bridgeInfo.error ? ' · ' + bridgeInfo.error : ''));
+      ' · ' + bridgeFile + (bridgeInfo && bridgeInfo.error ? ' · ' + bridgeInfo.error : '') +
+      ' · процесс ' + (c.bridge && c.bridge.status ? c.bridge.status : 'нет данных'));
     this._setText('uplink', brief(['uplink', 'mgu_uplink'], 'MGU uplink', 'uplink'));
     this._setText('dns', brief(['dns'], 'DNS', 'dns'));
-    this._setText('metNorway', brief(['https', 'wttr_https'], 'WTTR HTTPS', 'metNorway'));
+    const apiCheck = c.metNorway || {};
+    const apiDetail = typeof apiCheck.details === 'string' ? apiCheck.details :
+      (apiCheck.details && (apiCheck.details.error || apiCheck.details.message || apiCheck.details.httpStatus) ?
+        fmt(apiCheck.details.error || apiCheck.details.message || ('HTTP ' + apiCheck.details.httpStatus)) : '');
+    const internet = c.internet || {};
+    const internetDetail = internet.details && typeof internet.details === 'object'
+      ? (internet.details.cloudflareIp && internet.details.cloudflareIp.error
+          ? '1.1.1.1 ' + internet.details.cloudflareIp.error
+          : internet.details.googleIp && internet.details.googleIp.error
+            ? '8.8.8.8 ' + internet.details.googleIp.error : '')
+      : '';
+    this._setText('metNorway', 'WTTR HTTPS: ' + (apiCheck.status || 'нет данных') +
+      (apiDetail ? ' · ' + apiDetail : '') +
+      (internet.status ? ' · Internet ' + internet.status : '') +
+      (internetDetail ? ' · ' + internetDetail : ''));
     this._setText('cache', brief(['forecast', 'forecast_parse'], 'Прогноз', 'cache') +
       ' · ' + brief(['payload', 'native_payload'], 'Payload', 'cache'));
     const w = pickStage(['cacheWrite', 'cache_write']);
