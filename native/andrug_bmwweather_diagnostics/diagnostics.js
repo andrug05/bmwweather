@@ -191,6 +191,15 @@ function dnsServers() {
     servers: valid.map(x => x.server), serverSources: valid, leaseFiles: leases
   };
 }
+async function waitForLease(timeoutMs) {
+  const deadline = Date.now() + (timeoutMs || 8000);
+  let current = dnsServers();
+  while (!current.ownLease && !current.systemLease && Date.now() < deadline) {
+    await new Promise(resolve => setTimeout(resolve, 1000));
+    current = dnsServers();
+  }
+  return current;
+}
 function resolveHost(host, servers) {
   return new Promise(resolve => {
     if (!servers.length) return resolve({ ok: false, error: 'No DNS servers in MGU uplink lease' });
@@ -412,8 +421,11 @@ function writeReport(report, appData) {
   }
 }
 async function runOnce(appDataOverride) {
-  const lease = dnsServers();
   const runtime = uplinkRuntimeInfo();
+  let lease = dnsServers();
+  if (!lease.ownLease && !lease.systemLease && runtime.status && runtime.status.state === 'searching') {
+    lease = await waitForLease(8000);
+  }
   const checks = {};
   checks.bridge = bridgeCheck();
   const uplinkStatus = runtime.status && runtime.status.state;
