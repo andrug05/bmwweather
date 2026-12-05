@@ -44,6 +44,7 @@ const OWN_UID = 12257;
 const OWN_LEASE = path.join(OAP_ROOT, 'oap_' + OWN_UID, 'data', 'uplink.json');
 const SYSTEM_LEASE = '/run/mgu-uplink/lease.json';
 const API = 'wttr.in';
+const FALLBACK_DNS = ['1.1.1.1', '8.8.8.8'];
 const API_PATH = '/Yoshkar-Ola?format=j1&lang=ru';
 const USER_AGENT = 'BMWWeatherDiagnostics/0.1.0 https://github.com/andrug05/bmwweather/issues';
 const API_MIN_INTERVAL = 3 * 60 * 60 * 1000; // cache successful responses only
@@ -181,6 +182,9 @@ function dnsServers() {
   });
   const own = leases.find(x => x.path === OWN_LEASE && x.lease && x.lease.ip);
   const sys = leases.find(x => x.path === SYSTEM_LEASE && x.lease && x.lease.ip);
+  FALLBACK_DNS.forEach(ip => {
+    if (!valid.some(x => x.server === ip)) valid.push({ server: ip, leasePath: null, leaseSource: 'fallback-public-dns' });
+  });
   return {
     ownLease: !!own, systemLease: !!sys,
     leaseSource: own ? 'app' : (sys ? 'system-only' : 'no-lease'),
@@ -241,6 +245,26 @@ function httpsGet(host, requestPath, servers, timeout) {
     });
     req.on('error', e => finish({ ok: false, error: e.code || e.message }));
     req.on('timeout', () => { req.destroy(new Error('HTTPS timeout')); });
+  });
+}
+function httpsProbeIp(ip, timeout) {
+  return new Promise(resolve => {
+    let done = false;
+    const finish = value => { if (!done) { done = true; resolve(value); } };
+    let req;
+    try {
+      req = https.request({
+        hostname: ip, port: 443, path: '/', method: 'HEAD',
+        timeout: timeout || 5000, rejectUnauthorized: false,
+        headers: { 'Host': ip === '1.1.1.1' ? 'one.one.one.one' : 'dns.google', 'User-Agent': USER_AGENT }
+      }, res => {
+        res.resume();
+        finish({ ok: true, ip: ip, httpStatus: res.statusCode });
+      });
+    } catch (e) { return finish({ ok: false, ip: ip, error: e.code || e.message }); }
+    req.on('error', e => finish({ ok: false, ip: ip, error: e.code || e.message }));
+    req.on('timeout', () => req.destroy(new Error('HTTPS IP probe timeout')));
+    req.end();
   });
 }
 function checkApi(servers) {
@@ -420,26 +444,34 @@ async function runOnce(appDataOverride) {
     }
     const successful = dnsAttempts.find(x => x.ok);
     const dnsResult = successful ? { ok: true, addresses: successful.addresses, server: successful.server, attempts: dnsAttempts } :
-      { ok: false, error: lease.servers.length ? 'All lease-provided DNS servers failed' : 'No DNS servers found in any readable MGU uplink lease', attempts: dnsAttempts };
-    const api = successful ? await checkApi([successful.server]) : { ok: false, error: 'Skipped: no lease-provided DNS server resolved wttr.in' };
-    return { dnsResult: dnsResult, api: api };
+      { ok: false, error: 'wttr.in could not be resolved using lease or fallback DNS servers', attempts: dnsAttempts };
+    const api = successful ? await checkApi([successful.server]) : { ok: false, error: 'Skipped: wttr.in DNS lookup failed' };
+    const ipProbe = api.ok ? { ok: true, skipped: true, reason: 'wttr.in HTTPS already succeeded' } :
+      await httpsProbeIp('1.1.1.1', 5000);
+    const googleProbe = ipProbe.ok ? { ok: true, skipped: true } : await httpsProbeIp('8.8.8.8', 5000);
+    const internet = !!(api.ok || ipProbe.ok || googleProbe.ok);
+    return { dnsResult: dnsResult, api: api, ipProbe: ipProbe, googleProbe: googleProbe, internet: internet };
   });
   const dnsResult = network.dnsResult;
-  checks.dns = result(dnsResult.ok ? 'ok' : 'error', dnsResult.ok ? 'wttr.in hostname resolved' : 'wttr.in DNS lookup failed', dnsResult);
+  checks.dns = result(dnsResult.ok ? 'ok' : 'error',
+    dnsResult.ok ? 'wttr.in hostname resolved' : 'wttr.in DNS lookup failed; public DNS fallbacks were also tested', dnsResult);
   const api = network.api;
   checks.metNorway = result(api.ok && api.weatherDays > 0 ? 'ok' : 'error',
     api.ok && api.weatherDays > 0 ? 'wttr.in returned a forecast' : 'wttr.in request or forecast validation failed', api);
+  checks.internet = result(network.internet ? 'ok' : 'error',
+    network.internet ? 'HTTPS connectivity is available independently of the MGU lease and wttr.in DNS' : 'No HTTPS connectivity detected by hostname or direct-IP probes',
+    { wttrHttps: api, cloudflareIp: network.ipProbe, googleIp: network.googleProbe });
 
-  // A per-app lease file is not a reliable health criterion on every MGU
-  // Store/uplink build. The decisive test is whether the actual Diagnostics
-  // UID can use the system lease to resolve DNS and fetch the weather API.
+  // Keep the MGU lease state separate from actual internet reachability.
+  // A missing lease remains a warning if an independent HTTPS probe succeeds.
   if (!lease.ownLease && lease.systemLease && dnsResult.ok && api.ok && api.weatherDays > 0) {
     checks.uplink.status = 'ok';
     checks.uplink.details = 'System MGU uplink lease is active; Diagnostics UID 12257 successfully resolved wttr.in and fetched a forecast. A separate per-app lease file is not required for this working route.';
-    checks.uplink.functionalNetworkTest = 'passed';
-  } else {
-    checks.uplink.functionalNetworkTest = dnsResult.ok && api.ok ? 'passed' : 'failed';
+  } else if (!lease.ownLease && !lease.systemLease && network.internet) {
+    checks.uplink.status = 'warning';
+    checks.uplink.details = 'No active MGU lease JSON was found, but independent HTTPS connectivity succeeded. Internet access is present; the lease/status registration needs separate attention.';
   }
+  checks.uplink.functionalNetworkTest = network.internet ? 'passed' : 'failed';
   checks.cache = cacheCheck();
   checks.cacheWritePermission = bridgeCacheWriteCheck();
   checks.bridgeDiagnostics = (function () {
@@ -475,7 +507,7 @@ async function runOnce(appDataOverride) {
   const statuses = Object.keys(checks).map(k => checks[k].status);
   const overall = statuses.indexOf('error') !== -1 ? 'ERROR' : (statuses.indexOf('warning') !== -1 ? 'WARNING' : 'OK');
   const appData = appDataOverride || diagnosticsAppDataDir();
-  const report = { application: 'BMW Weather Diagnostics', version: '0.3.3', checkedAt: new Date().toISOString(), uid: typeof process.getuid === 'function' ? process.getuid() : null, gid: typeof process.getgid === 'function' ? process.getgid() : null, overall: overall, checks: checks, output: appData ? { json: path.join(appData, 'bmwweather-diagnostics.json'), text: path.join(appData, 'bmwweather-diagnostics.txt') } : null };
+  const report = { application: 'BMW Weather Diagnostics', version: '0.3.4', checkedAt: new Date().toISOString(), uid: typeof process.getuid === 'function' ? process.getuid() : null, gid: typeof process.getgid === 'function' ? process.getgid() : null, overall: overall, checks: checks, output: appData ? { json: path.join(appData, 'bmwweather-diagnostics.json'), text: path.join(appData, 'bmwweather-diagnostics.txt') } : null };
   const saved = writeReport(report, appData);
   console.log('[BMW-WEATHER-DIAG] ' + JSON.stringify({ overall: overall, saved: saved, checks: statuses }));
 }
