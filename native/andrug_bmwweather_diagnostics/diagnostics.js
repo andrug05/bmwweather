@@ -28,6 +28,7 @@ const fs = require('fs');
 const path = require('path');
 const dns = require('dns');
 const https = require('https');
+const zlib = require('zlib');
 const net = require('net');
 
 const OAP_ROOT = '/var/opt/public/oap';
@@ -231,7 +232,11 @@ function httpsGet(host, requestPath, servers, timeout) {
       path: requestPath,
       method: 'GET',
       timeout: timeout || 18000,
-      headers: { 'User-Agent': USER_AGENT, 'Accept': 'application/json' },
+      headers: {
+        'User-Agent': USER_AGENT,
+        'Accept': 'application/json',
+        'Accept-Encoding': 'gzip, deflate'
+      },
       lookup: (hostname, options, cb) => {
         const family = options && options.family ? options.family : 4;
         const fn = family === 6 ? r.resolve6 : r.resolve4;
@@ -243,19 +248,55 @@ function httpsGet(host, requestPath, servers, timeout) {
         });
       }
     }, res => {
-      let body = '';
-      res.setEncoding('utf8');
-      res.on('data', chunk => { body += chunk; if (body.length > 2 * 1024 * 1024) req.destroy(new Error('Response too large')); });
+      const chunks = [];
+      let bytes = 0;
+      res.on('data', chunk => {
+        bytes += chunk.length;
+        if (bytes > 2 * 1024 * 1024) req.destroy(new Error('Compressed response too large'));
+        else chunks.push(Buffer.from(chunk));
+      });
       res.on('end', () => {
+        const compressed = Buffer.concat(chunks);
+        const encoding = String(res.headers['content-encoding'] || '').toLowerCase().trim();
+        let bodyBuffer;
+        try {
+          if (encoding === 'gzip' || encoding === 'x-gzip' ||
+              (compressed.length > 2 && compressed[0] === 0x1f && compressed[1] === 0x8b)) {
+            bodyBuffer = zlib.gunzipSync(compressed);
+          } else if (encoding === 'deflate') {
+            try { bodyBuffer = zlib.inflateSync(compressed); }
+            catch (e) { bodyBuffer = zlib.inflateRawSync(compressed); }
+          } else if (!encoding || encoding === 'identity') {
+            bodyBuffer = compressed;
+          } else {
+            return finish({ ok: false, error: 'Unsupported Content-Encoding: ' + encoding, httpStatus: res.statusCode });
+          }
+        } catch (e) {
+          return finish({ ok: false, error: 'Decompression failed: ' + (e.code || e.message), httpStatus: res.statusCode, contentEncoding: encoding });
+        }
+        const body = bodyBuffer.toString('utf8');
         let parsed = null;
         try { parsed = JSON.parse(body); } catch (e) {}
-        finish({ ok: res.statusCode >= 200 && res.statusCode < 300, httpStatus: res.statusCode, bytes: body.length, validJson: !!parsed, weatherDays: parsed && Array.isArray(parsed.weather) ? parsed.weather.length : 0, error: res.statusCode >= 400 ? ('HTTP ' + res.statusCode) : undefined });
+        finish({
+          ok: res.statusCode >= 200 && res.statusCode < 300,
+          httpStatus: res.statusCode,
+          bytes: bodyBuffer.length,
+          compressedBytes: bytes,
+          contentEncoding: encoding || 'identity',
+          validJson: !!parsed,
+          weatherDays: parsed && Array.isArray(parsed.weather) ? parsed.weather.length : 0,
+          error: res.statusCode >= 400 ? ('HTTP ' + res.statusCode + ': ' + body.slice(0, 180)) :
+            (!parsed ? 'Invalid JSON: ' + body.slice(0, 180) :
+              (!Array.isArray(parsed.weather) || !parsed.weather.length ? 'JSON has no usable weather[] forecast' : undefined))
+        });
       });
+      res.on('error', e => finish({ ok: false, error: e.code || e.message }));
     });
     req.on('error', e => finish({ ok: false, error: e.code || e.message }));
     req.on('timeout', () => { req.destroy(new Error('HTTPS timeout')); });
   });
 }
+
 function httpsProbeIp(ip, timeout) {
   return new Promise(resolve => {
     let done = false;
@@ -523,7 +564,7 @@ async function runOnce(appDataOverride) {
   const statuses = Object.keys(checks).map(k => checks[k].status);
   const overall = statuses.indexOf('error') !== -1 ? 'ERROR' : (statuses.indexOf('warning') !== -1 ? 'WARNING' : 'OK');
   const appData = appDataOverride || diagnosticsAppDataDir();
-  const report = { application: 'BMW Weather Diagnostics', version: '0.3.5', checkedAt: new Date().toISOString(), uid: typeof process.getuid === 'function' ? process.getuid() : null, gid: typeof process.getgid === 'function' ? process.getgid() : null, overall: overall, checks: checks, output: appData ? { json: path.join(appData, 'bmwweather-diagnostics.json'), text: path.join(appData, 'bmwweather-diagnostics.txt') } : null };
+  const report = { application: 'BMW Weather Diagnostics', version: '0.3.6', checkedAt: new Date().toISOString(), uid: typeof process.getuid === 'function' ? process.getuid() : null, gid: typeof process.getgid === 'function' ? process.getgid() : null, overall: overall, checks: checks, output: appData ? { json: path.join(appData, 'bmwweather-diagnostics.json'), text: path.join(appData, 'bmwweather-diagnostics.txt') } : null };
   const saved = writeReport(report, appData);
   console.log('[BMW-WEATHER-DIAG] ' + JSON.stringify({ overall: overall, saved: saved, checks: statuses }));
 }
